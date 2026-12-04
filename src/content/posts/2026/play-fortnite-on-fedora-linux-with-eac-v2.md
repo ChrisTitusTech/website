@@ -230,6 +230,8 @@ A local DKMS build is not a substitute for a module signed by a recognized organ
 
 ![The MOK workflow: download and verify the public certificate, choose a temporary password in mokutil, confirm enrollment in MOK Manager, then verify after reboot.](/images/2026/eac-mok-enrollment.svg)
 
+[Open the diagram at full size](/images/2026/eac-mok-enrollment.svg).
+
 Download the public certificate from Universal Blue. This is a public signing certificate, not a private key:
 
 ```bash
@@ -281,6 +283,7 @@ At reboot, the blue **MOK Manager** screen asks you to confirm the queued change
 After booting, verify:
 
 ```bash
+cd "$HOME/eac-migration"
 sudo mokutil --test-key ./ublue.der
 sudo mokutil --list-enrolled
 sudo mokutil --list-new
@@ -331,6 +334,8 @@ We initially hit a missing-NVIDIA-module error when the kernel install ran befor
 ### Add the EAC boot settings
 
 ![The verified trust chain runs from UEFI Secure Boot through Fedora shim and GRUB to the Universal Blue-signed OGC kernel and signed device drivers; EAC also checks TPM measurements, IOMMU, lockdown, kexec, and BPF.](/images/2026/eac-boot-chain.svg)
+
+[Open the diagram at full size](/images/2026/eac-boot-chain.svg).
 
 Back up the selected boot entry before changing it. Apply these arguments to the tested OGC kernel, leaving older kernel entries unchanged:
 
