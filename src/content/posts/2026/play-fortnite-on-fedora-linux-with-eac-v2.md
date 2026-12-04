@@ -341,11 +341,13 @@ Back up the selected boot entry before changing it. Apply these arguments to the
 
 ```bash
 sudo grubby --update-kernel=/boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64 \
-  --args="lockdown=integrity sysctl.kernel.kexec_load_disabled=1 iommu.passthrough=0"
+  --args="lockdown=integrity sysctl.kernel.kexec_load_disabled=1 iommu.passthrough=0 intel_iommu=on"
 sudo grubby --info=DEFAULT
 ```
 
 `lockdown=integrity` restricts kernel tampering. The `sysctl` boot argument disables kexec before userspace starts. `iommu.passthrough=0` selects translated DMA rather than bypassing the IOMMU. These arguments are documented in the [Linux kernel parameter reference](https://docs.kernel.org/admin-guide/kernel-parameters.html).
+
+**Fortnite compatibility requirement:** Include `intel_iommu=on` even on AMD systems. The Intel-specific flag does not configure the AMD IOMMU, but Fortnite still requires it in the kernel command line. Keep the actual AMD IOMMU enabled in firmware and retain `iommu.passthrough=0`; the Intel flag does not replace those settings.
 
 Our AMD system already had IOMMU enabled in firmware and BPF in its active LSM list, so no replacement `lsm=` list was needed. Other hardware or kernels may need additional configuration; these arguments cannot enable missing firmware features.
 
