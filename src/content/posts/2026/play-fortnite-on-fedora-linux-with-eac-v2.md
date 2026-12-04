@@ -19,6 +19,44 @@ Fortnite is finally playable on Linux through Proton. Epic launched its EAC Linu
 
 EAC Linux v2 does **not** install a separate kernel module. It uses Linux's existing security features, eBPF programs, and a systemd service that runs while the protected game is running. You still need a trusted kernel and trusted drivers: changing the anti-cheat implementation does not remove those requirements.
 
+## Windows EAC versus Linux EAC v2
+
+> On Windows, EAC installs its own driver deep inside the operating system. On Linux, it uses built-in security tools with more defined limits. It still has powerful monitoring access while you play, but on my machine, it shut down and removed its monitoring hooks when Fortnite closed. That doesn't necessarily mean it collects less data.
+
+That shutdown behavior is an observation from my machine, not a guarantee about every EAC version or game. [Epic describes](https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2) a Windows kernel driver and a Linux systemd service with eBPF logic. Epic also says the Windows driver starts with the protected game and stops when it exits. Linux is not the only platform where EAC is intended to stop after play.
+
+| Detail | Windows EAC | Linux EAC v2 |
+| --- | --- | --- |
+| Kernel integration | EAC's own kernel-mode driver | eBPF programs using kernel-provided interfaces; no separate EAC kernel module |
+| Execution limits | Kernel-driver APIs and Windows platform protections | BPF verifier, program-type rules, permitted helpers, and attachment points |
+| Runtime protection | Driver works with the anti-cheat's other components | Privileged service and eBPF logic, including BPF LSM support |
+| Shutdown | Epic says its driver stops when the game exits | Epic says its service stops; I observed monitoring-hook cleanup too |
+| Privacy conclusion | Driver architecture alone does not establish collection scope | eBPF architecture alone does not establish collection scope |
+
+### What the Windows kernel driver can do
+
+A normal Windows application runs in user mode, with operating-system protections separating it from kernel memory. A kernel-mode driver operates with much greater privilege. [Microsoft's driver documentation](https://learn.microsoft.com/en-us/windows-hardware/drivers/gettingstarted/user-mode-and-kernel-mode) explains that kernel-mode code shares the kernel's address space and is not isolated from the operating system or other kernel drivers. A faulty kernel driver can corrupt kernel data or crash Windows.
+
+That privileged position lets an anti-cheat driver participate in protection and inspection beyond an ordinary application. It does not mean Windows imposes no restrictions, or that EAC uses every capability available to a driver. The exact callbacks, memory inspection, and telemetry used by a particular EAC build cannot be established from the fact that it has a driver.
+
+### How Linux eBPF differs
+
+An eBPF program is loaded through Linux's BPF interfaces rather than installed as an ordinary loadable kernel module. Before accepting it, the [BPF verifier](https://docs.kernel.org/bpf/verifier.html) checks matters such as pointer types, memory-access bounds, initialized data, and permitted function calls. The available context and helpers depend on the program type. This is a defined execution model, rather than giving the program the same general execution freedom as a conventional kernel module.
+
+**eBPF still executes in the kernel.** It is not merely a userspace monitoring application. Its access depends on the hook, program type, permitted operations, and loader privileges. Verification is a program-safety mechanism, not a promise that monitoring is harmless or that no kernel vulnerability can exist.
+
+For access control, Linux exposes **BPF LSM** hooks. These allow privileged software to attach policy to security decisions and, where the hook permits, deny an operation as well as observe it. The [kernel's LSM BPF documentation](https://docs.kernel.org/bpf/prog_lsm.html) shows an example that rejects a memory-protection change. That example explains the mechanism; it is not a claim that EAC uses that exact hook or policy.
+
+Epic specifically describes using BPF LSM to help prevent other processes from reading or writing protected game memory and to monitor for cheating. The signed kernel, measured boot, lockdown, and IOMMU settings support the integrity of that environment. They do not turn the anti-cheat service into an unprivileged application or restrict all its activity to eBPF.
+
+### What stops when Fortnite closes?
+
+In my observed run, the anti-cheat stopped and its monitoring hooks were removed after Fortnite closed. That is useful lifecycle evidence. The built-in Linux BPF subsystem itself remains available afterward; removing EAC's attachments does not remove Linux's BPF support.
+
+Do not infer cleanup solely from a service showing `inactive`. BPF program lifetime depends on references and attachment ownership: some attachments can outlive the process that created them, as the [Linux BPF system-call documentation](https://man7.org/linux/man-pages/man2/bpf.2.html) explains. Compare the relevant programs and attachments before launch, during play, and after exit. Other legitimate software may also use BPF, so an unrelated remaining program is not evidence that EAC stayed active.
+
+Stopping monitoring also does not undo data already collected or transmitted during the session. Establishing collection scope, retention, or whether Linux collects less than Windows would require separate evidence about EAC's implementation and data handling. The architecture and this shutdown observation do not answer those privacy questions.
+
 ## Start with Fedora and check your hardware
 
 This guide targets a conventional Fedora Workstation installation. Atomic desktops such as Silverblue have a different update workflow; do not apply Workstation package commands to them.
@@ -341,11 +379,13 @@ Back up the selected boot entry before changing it. Apply these arguments to the
 
 ```bash
 sudo grubby --update-kernel=/boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64 \
-  --args="lockdown=integrity sysctl.kernel.kexec_load_disabled=1 iommu.passthrough=0"
+  --args="lockdown=integrity sysctl.kernel.kexec_load_disabled=1 iommu.passthrough=0 intel_iommu=on"
 sudo grubby --info=DEFAULT
 ```
 
 `lockdown=integrity` restricts kernel tampering. The `sysctl` boot argument disables kexec before userspace starts. `iommu.passthrough=0` selects translated DMA rather than bypassing the IOMMU. These arguments are documented in the [Linux kernel parameter reference](https://docs.kernel.org/admin-guide/kernel-parameters.html).
+
+**Fortnite compatibility requirement:** Include `intel_iommu=on` even on AMD systems. The Intel-specific flag does not configure the AMD IOMMU, but Fortnite still requires it in the kernel command line. Keep the actual AMD IOMMU enabled in firmware and retain `iommu.passthrough=0`; the Intel flag does not replace those settings.
 
 Our AMD system already had IOMMU enabled in firmware and BPF in its active LSM list, so no replacement `lsm=` list was needed. Other hardware or kernels may need additional configuration; these arguments cannot enable missing firmware features.
 
@@ -389,7 +429,7 @@ To inspect measured boot, install `tpm2-tools` and decode the firmware event log
 sudo tpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements
 ```
 
-These results verify host configuration, not EAC's final attestation decision. We have not yet completed Fortnite's anti-cheat installation or a full match on this machine.
+These results verify host configuration, not EAC's final attestation decision. The EAC shutdown behavior described above was observed on this machine, but a complete Fortnite match remains unverified.
 
 ### Monitor layout and Wi-Fi after switching kernels
 
