@@ -78,6 +78,78 @@ Epic requires out-of-tree modules to be built by an organization and signed with
 
 Do not assume enrolling your own key solves an EAC rejection. Check your driver's signing source against Epic's requirements. Do not remove an existing MOK without understanding which drivers depend on it, or your graphics and other hardware may stop working.
 
+## Fedora 45 hardware setup: NVIDIA, DisplayLink, and capture cards
+
+Our test machine started with Fedora 45, an RTX 4070 SUPER, NVIDIA 620.70.06 from RPM Fusion, and Secure Boot disabled. The NVIDIA module had a local signing identity. It also used locally built `evdi` for DisplayLink and `sc0710` for a capture card.
+
+Changing only the NVIDIA driver would leave two more out-of-tree modules to address. EAC checks loaded modules beyond the GPU driver.
+
+### Use a matching signed kernel and module set
+
+[Universal Blue's akmods project](https://github.com/ublue-os/akmods) publishes prebuilt modules and cached kernel packages. Its NVIDIA open-module build supports RTX 40-series GPUs. At the time of this setup, the stock Fedora build targeted `7.3.6-300.fc45.x86_64`, but the signed DisplayLink and capture-card builds were available in its **OGC** extra-module image instead.
+
+That required a matching set for `7.3.6-ogc3.1.fc45.x86_64`:
+
+- The OGC kernel repackaged and signed by Universal Blue.
+- NVIDIA 620.85.02 open kernel modules and matching NVIDIA userspace libraries.
+- Signed `evdi` 1.15.1, `libevdi`, and DisplayLink userspace 6.4.0.
+- Signed `sc0710` and its matching support package.
+
+This remains Fedora userspace with an additional kernel. It is a more involved setup than stock Fedora, and should not be presented as a requirement for AMD or Intel graphics systems without these extra devices.
+
+The kernel's signature was checked against Universal Blue's public certificate with `sbverify`; it reported `Signature verification OK`. The extracted `evdi` and `sc0710` modules reported `ublue kernel` as their signer. Module signer text alone does not prove EAC acceptance.
+
+### Replace the local trust path
+
+The machine had an enrolled **Arch Secure Boot** MOK. We exported the existing public certificates for recovery, then queued removal of that key and enrollment of the [Universal Blue certificate](https://github.com/ublue-os/akmods/blob/main/certs/public_key.der).
+
+The certificate's SHA-256 fingerprint was:
+
+```text
+4E:5C:68:47:4C:B1:33:FD:89:84:D9:59:97:62:CE:CE:91:00:C3:E6:CD:8A:97:09:AE:AA:BD:85:DD:9E:70:D1
+```
+
+Queued MOK changes are not effective immediately. Confirm the enrollment and deletion in MOK Manager during reboot using the temporary password chosen when queuing them. Keep the Fedora certificate enrolled.
+
+### Preserve recovery and verify after reboot
+
+Before changing packages, we saved the package inventory, boot files, repository configuration, enrolled public certificates, and RPM Fusion recovery packages under `/var/lib/eac-driver-migration/`. Existing kernels were preserved. The RPM Fusion NVIDIA akmod source was removed to prevent it from rebuilding a competing locally signed NVIDIA module.
+
+After rebooting into the matching kernel, check:
+
+```bash
+uname -r
+nvidia-smi
+modinfo -F signer nvidia
+modinfo -F signer evdi
+modinfo -F signer sc0710
+mokutil --sb-state
+sudo mokutil --list-enrolled
+```
+
+The new DisplayLink package uses `displaylink.service`, replacing the former `displaylink-driver.service`. Enable the new unit for boot:
+
+```bash
+sudo systemctl enable displaylink.service
+```
+
+We rebuilt the OGC boot image after installing its matching NVIDIA module:
+
+```bash
+sudo dracut --force --kver 7.3.6-ogc3.1.fc45.x86_64
+sudo grubby --set-default /boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64
+```
+
+The first kernel-install attempt ran before the NVIDIA module was in place and logged a missing-module error. The subsequent boot-image rebuild completed successfully. The old DisplayLink service also produced missing-unit messages during replacement; the new service is enabled for the next boot. Local DKMS build attempts reported missing kernel development files, but the signed prebuilt modules do not require local compilation. Automatic rebuilding of the old `sc0710` DKMS source was disabled to avoid replacing the signed module.
+
+Then test every DisplayLink monitor and the capture card.
+
+We temporarily version-locked the kernel and driver packages to prevent a routine update from separating the matched set. These locks also defer kernel security updates: review and update the complete signed set promptly, then revise the locks. GPU firmware was left unlocked.
+
+Prebuilt modules must match the kernel they were built for. Update the kernel, NVIDIA userspace, and signed modules together. Do not assume a normal kernel update will produce a new trusted module through local DKMS or akmods builds.
+
+**Testing status:** Package installation and on-disk signature inspection completed on this machine. Rebooted graphics, DisplayLink, capture-card operation, Secure Boot, and a complete Fortnite match remain unverified. These steps are not yet a fully tested EAC installation recipe.
+
 ## Install and launch Fortnite
 
 Once the official Fedora setup is complete, follow the [Epic Games Launcher link in Epic's announcement](https://launcher.epicgames.com/) for the current Linux installation instructions. Sign in to your Epic account and install Fortnite through the launcher. The game itself remains the Windows build running through Proton.
