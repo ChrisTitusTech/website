@@ -26,6 +26,14 @@ npm run build        # static output in dist/
 npm run preview      # serve the production artifact
 ```
 
+For article-only edits, run `npm run validate:content`. It checks formatting,
+fast unit/content behavior, one production build, and the published route
+contract. CI uses this lighter scope for added/modified post Markdown with dated
+article images and URL-contract updates. Mixed code/config changes, deletions,
+and renames keep the full gate. Browser suites, Lighthouse, automation tests,
+audits, and repeatability builds are reserved for the full scope; inspect new
+article layouts or commands directly when needed.
+
 Focused validation is available through `npm run check`, `npm test`,
 `npm run test:browser`, `npm run test:browser:webkit`, and
 `npm run test:lighthouse`. Historical article Markdown is excluded from broad

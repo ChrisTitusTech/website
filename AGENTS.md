@@ -27,7 +27,8 @@
 - The runtime is Node.js 24 with npm and a committed lockfile. Install with
   `npm ci`, develop with `npm run dev`, run focused checks with
   `npm run check` and `npm test`, build with `npm run build`, and use
-  `npm run validate` as the complete local gate.
+  `npm run validate:content` for article-only changes and `npm run validate`
+  as the complete application gate.
 - Astro production output is `dist/`; `.astro/` is generated type and
   content metadata. Never edit or commit either directory as source.
 
@@ -164,30 +165,47 @@
 ## Change and validation rules
 
 - Make small, reviewable commits.
-- Validate focused behavior while implementing and run `npm run validate` as
-  the complete gate.
+- For article-only changes, use `npm run validate:content`: formatting, fast
+  unit/content checks, one production build, and route validation. This applies
+  to added/modified post Markdown plus dated article images and the published
+  URL contract. Mixed code/config changes, deletions, and renames use the full
+  `npm run validate` gate. CI classifies the complete diff with a trusted-base
+  allowlist and defaults to the full gate when uncertain.
+- Do not run browser suites, Lighthouse, automation tests, dependency audits,
+  repeatability rebuilds, or repeated AI review loops for ordinary article-only
+  edits unless the user asks or a concrete rendering/security concern warrants
+  them. Inspect the edited article and its links/commands; reuse passing
+  evidence for unchanged site code. Routine article publication may proceed
+  after focused checks without waiting for optional bot reviews; respect any
+  checks actually required by branch protection.
+- For application, shared UI, tooling, or automation changes, validate focused
+  behavior while implementing and run `npm run validate` as the complete gate.
 - For content changes, verify schema parsing, draft and future-date exclusion,
   and production rendering.
 - For route or metadata changes, compare the generated route contract and
   inspect JSON/XML output.
-- For visual changes, inspect representative mobile and desktop pages in both
+- For shared UI or styling changes, inspect representative mobile and desktop pages in both
   themes and preserve approved screenshots. Automated browser coverage must
   run Chromium, Firefox, and WebKit; release evidence also records real Safari,
   Edge, mobile Safari, and mobile Chrome validation.
-- Run the pinned Lighthouse CI mobile profile against the representative routes
+- For application/shared UI changes, run the pinned Lighthouse CI mobile profile against the representative routes
   defined in `SPEC.md`; use three runs and enforce the median score and metric
   thresholds in CI.
 - For automation changes, use mocked or safe inputs and ensure logs cannot
   reveal secrets.
-- Before reporting completion, inspect the final diff and status, run local
-  review including untracked files, obtain independent review, resolve valid
-  findings, and report skipped manual validation explicitly.
+- Before reporting completion, inspect the final diff and status, including
+  untracked files, resolve valid findings, and report skipped manual validation
+  explicitly. Independent review is required for code/automation changes; use
+  proportionate editorial review for article-only changes.
 
 ## Deployment
 
 - Cloudflare Pages uses Node 24, `npm run build`, and `dist`.
 - Do not add the Cloudflare Astro server adapter; this project uses static
   output.
-- Validate preview deployments before production changes. Roll back with the
+- Validate preview deployments before application/shared UI production changes.
+  For article-only publication, the focused content gate and inspection of the
+  generated article are sufficient; do not create a separate preview deployment
+  or repeat the full suite solely for editorial publication. Roll back with the
   previous Cloudflare deployment and a revert of the responsible commit or
   pull request.
