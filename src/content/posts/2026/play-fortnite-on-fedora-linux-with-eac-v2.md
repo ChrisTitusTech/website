@@ -4,10 +4,10 @@ date: "2026-12-03"
 url: /play-fortnite-on-fedora-linux-with-eac-v2/
 categories:
   - "Linux"
-tags: []
-draft: true
+tags: ["Fedora", "Gaming", "NVIDIA", "Secure Boot"]
+description: "Set up Fedora 45 with a signed OGC kernel, NVIDIA drivers, Universal Blue MOK enrollment, and the Linux security settings required by EAC v2."
+draft: false
 ---
-
 
 Fortnite is finally playable on Linux through Proton. Epic launched its EAC Linux v2 beta on December 2, 2026, and Fedora is among the distributions it has tested. Here is how to approach setup on Fedora, what Secure Boot actually needs to verify, and where NVIDIA users can get stuck.
 
@@ -31,7 +31,7 @@ sudo dnf upgrade --refresh
 
 Reboot into the updated Fedora kernel. Keep the stock Fedora boot chain and kernel as your starting point.
 
-In your motherboard's UEFI settings, enable Secure Boot, TPM 2.0, and IOMMU. Vendors may call the TPM Intel PTT or AMD fTPM. IOMMU may appear as Intel VT-d or AMD IOMMU; CPU virtualization alone is not the same setting. Consult your hardware manual for the exact names.
+Enable TPM 2.0 and IOMMU in your motherboard's UEFI settings. If Secure Boot is currently disabled, leave it disabled until the signed replacement drivers and their key are installed and tested below. Vendors may call the TPM Intel PTT or AMD fTPM. IOMMU may appear as Intel VT-d or AMD IOMMU; CPU virtualization alone is not the same setting. Consult your hardware manual for the exact names.
 
 Before changing firmware settings, save any disk-encryption recovery information you need. Do not clear the TPM or delete Secure Boot keys as a setup shortcut.
 
@@ -51,7 +51,7 @@ Fedora's Secure Boot CA is on Epic's recognized key list. That does not mean eve
 
 Open the [official EAC Linux setup guide](https://www.easy.ac/support/articles#linux-setup), expand **Fedora**, and apply its current distribution-specific configuration before installing the game. If your launcher uses Flatpak, expand **If using Flatpak** as well. Those instructions are the authority for the current boot arguments and host integration; avoid substituting an older Wine guide.
 
-**Draft verification note:** The retrieved support page exposed the Fedora and Flatpak headings but omitted their collapsed instructions. The exact Fedora configuration and launcher installation procedure still need to be checked against those sections before this article is published.
+The host configuration below was verified on our Fedora 45 computer. Launcher-specific setup, including any Flatpak permissions, still comes from the current official guide. We have not yet verified a complete Fortnite match on this machine.
 
 ## Check the running system
 
@@ -99,56 +99,304 @@ This remains Fedora userspace with an additional kernel. It is a more involved s
 
 The kernel's signature was checked against Universal Blue's public certificate with `sbverify`; it reported `Signature verification OK`. The extracted `evdi` and `sc0710` modules reported `ublue kernel` as their signer. Module signer text alone does not prove EAC acceptance.
 
-### Replace the local trust path
+### Back up before replacing packages
 
-The machine had an enrolled **Arch Secure Boot** MOK. We exported the existing public certificates for recovery, then queued removal of that key and enrollment of the [Universal Blue certificate](https://github.com/ublue-os/akmods/blob/main/certs/public_key.der).
-
-The certificate's SHA-256 fingerprint was:
-
-```text
-4E:5C:68:47:4C:B1:33:FD:89:84:D9:59:97:62:CE:CE:91:00:C3:E6:CD:8A:97:09:AE:AA:BD:85:DD:9E:70:D1
-```
-
-Queued MOK changes are not effective immediately. Confirm the enrollment and deletion in MOK Manager during reboot using the temporary password chosen when queuing them. Keep the Fedora certificate enrolled.
-
-### Preserve recovery and verify after reboot
-
-Before changing packages, we saved the package inventory, boot files, repository configuration, enrolled public certificates, and RPM Fusion recovery packages under `/var/lib/eac-driver-migration/`. Existing kernels were preserved. The RPM Fusion NVIDIA akmod source was removed to prevent it from rebuilding a competing locally signed NVIDIA module.
-
-After rebooting into the matching kernel, check:
+Keep another way to access the machine and save disk-encryption recovery information. An older kernel alone is not a complete rollback: its NVIDIA module still needs matching userspace libraries.
 
 ```bash
-uname -r
-nvidia-smi
-modinfo -F signer nvidia
-modinfo -F signer evdi
-modinfo -F signer sc0710
-mokutil --sb-state
-sudo mokutil --list-enrolled
+mkdir -p "$HOME/eac-migration"
+rpm -qa > "$HOME/eac-migration/packages-before.txt"
+sudo cp -a /boot/loader "$HOME/eac-migration/loader-before"
+sudo cp -a /etc/yum.repos.d "$HOME/eac-migration/repos-before"
+sudo cp -a /etc/dracut.conf.d "$HOME/eac-migration/dracut-before"
+mkdir -p "$HOME/eac-migration/rpmfusion-recovery"
+dnf download --resolve --destdir="$HOME/eac-migration/rpmfusion-recovery" \
+  xorg-x11-drv-nvidia akmod-nvidia xorg-x11-drv-nvidia-cuda \
+  xorg-x11-drv-nvidia-libs.i686
 ```
 
-The new DisplayLink package uses `displaylink.service`, replacing the former `displaylink-driver.service`. Enable the new unit for boot:
+The download command saves the repository's available recovery versions, which may differ from the currently installed version. Review that inventory before relying on it. Keep the old kernel entries and don't remove the working driver until the replacement packages are ready.
+
+### Download the signed OGC package set
+
+These are the exact immutable Universal Blue image digests used for this setup. They are a historical working set, not a command to install the newest kernel indefinitely. Check upstream for a newer matching signed set when following this later.
+
+```bash
+sudo dnf install podman skopeo mokutil sbsigntools
+mkdir -p "$HOME/eac-migration/ogc-nvidia" "$HOME/eac-migration/ogc-extra" \
+  "$HOME/eac-migration/ogc-kernel"
+cd "$HOME/eac-migration"
+
+nvidia_image=ghcr.io/ublue-os/akmods-nvidia-open@sha256:c4ebd60246cc68f5767731fe3e6522766d6e5a2ff4d28cd2a3e4a3989cb27027
+extra_image=ghcr.io/ublue-os/akmods-extra@sha256:58c7e8dada0b9798f218dc60f584e9e55e298ea211085be9c3b6f5c7916d784c
+podman pull "$nvidia_image"
+podman pull "$extra_image"
+nvidia_container=$(podman create "$nvidia_image" /bin/true)
+extra_container=$(podman create "$extra_image" /bin/true)
+podman cp "$nvidia_container:/rpms/." ./ogc-nvidia/
+podman cp "$extra_container:/rpms/." ./ogc-extra/
+podman cp "$extra_container:/kernel-rpms/." ./ogc-kernel/
+podman rm "$nvidia_container" "$extra_container"
+```
+
+The containers are only used to extract RPMs; no image code is started. A digest pins downloaded bytes, while provenance and signing-key trust still need verification. Universal Blue documents its image-signature verification in the [akmods README](https://github.com/ublue-os/akmods#verification). Inspect package names, versions, and dependencies before installation:
+
+```bash
+rpm -qp --queryformat '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n' \
+  ./ogc-kernel/*.rpm ./ogc-nvidia/kmods/*.rpm
+```
+
+The open NVIDIA build fits this RTX 4070 SUPER. Do not use it blindly for older GPUs: check Universal Blue's hardware support list first.
+
+### Replace RPM Fusion NVIDIA and install OGC
+
+The NVIDIA userspace RPMs come from the same image as the signed module. Keep their versions together. We enabled negativo17's NVIDIA repository only for dependencies such as `nvidia-driver-selinux`:
+
+```bash
+curl --fail --location https://negativo17.org/repos/fedora-nvidia.repo \
+  --output ./fedora-nvidia.repo
+sed 's/^enabled=1/enabled=0/' ./fedora-nvidia.repo > ./eac-fedora-nvidia.repo
+sudo install -m 644 ./eac-fedora-nvidia.repo /etc/yum.repos.d/eac-fedora-nvidia.repo
+```
+
+Review the transaction first. On this computer, switching packages removed the RPM Fusion `xorg-x11-drv-nvidia` stack and installed the matching `nvidia-driver` packages. `--allowerasing` can remove conflicts, so read every removal rather than accepting an unexpected desktop or application removal.
+
+```bash
+sudo dnf --enable-repo=fedora-nvidia --setopt=installonly_limit=0 \
+  install --assumeno --allowerasing \
+  ./ogc-kernel/kernel-core-*.rpm \
+  ./ogc-kernel/kernel-modules-*.rpm \
+  ./ogc-kernel/kernel-7*.rpm \
+  ./ogc-nvidia/nvidia/*.rpm \
+  ./ogc-nvidia/kmods/*.rpm
+```
+
+Once the preview matches the intended replacement, repeat that command without `--assumeno` and confirm interactively. `installonly_limit=0` preserves the old kernels during this transaction; check `/boot` has enough space first.
+
+If you already installed Universal Blue's stock-Fedora NVIDIA kmod as an intermediate step, its RPM may have the same name and version as the OGC build despite containing modules for a different kernel. An ordinary install can skip it as already installed. Replace that intermediate package explicitly:
+
+```bash
+sudo dnf --setopt=installonly_limit=0 reinstall ./ogc-nvidia/kmods/*.rpm
+```
+
+After the replacement succeeds, remove the competing local NVIDIA build source:
+
+```bash
+sudo dnf --setopt=installonly_limit=0 remove --no-autoremove \
+  akmod-nvidia xorg-x11-drv-nvidia-kmodsrc
+```
+
+### Keep DisplayLink and the capture card working
+
+This machine also needed signed `evdi` and `sc0710` modules. Skip this section if you do not use those devices. The OGC extra image contains other drivers too; install only the ones you need.
+
+```bash
+sudo dnf --setopt=installonly_limit=0 install --assumeno \
+  ./ogc-extra/kmods/kmod-evdi*.rpm \
+  ./ogc-extra/kmods/kmod-sc0710*.rpm \
+  ./ogc-extra/extra/libevdi*.rpm \
+  ./ogc-extra/extra/displaylink*.rpm \
+  ./ogc-extra/extra/sc0710*.rpm
+```
+
+Review, then repeat without `--assumeno`. DisplayLink 6.4.0 replaced our older DKMS-based package and changed its service name:
 
 ```bash
 sudo systemctl enable displaylink.service
 ```
 
-We rebuilt the OGC boot image after installing its matching NVIDIA module:
+The old `sc0710` DKMS source was still registered. We retained it for recovery but disabled automatic rebuilding so it would not replace the signed module. If you have that same old DKMS setup, back up any existing override before setting:
+
+```bash
+sudo mkdir -p /etc/dkms
+sudoedit /etc/dkms/sc0710.conf
+```
+
+```text
+AUTOINSTALL="no"
+```
+
+A local DKMS build is not a substitute for a module signed by a recognized organization. Missing development-file errors from the old build hook do not mean the new prebuilt module needs compiling; verify the installed module instead.
+
+### Enroll the Universal Blue key and choose the password
+
+![The MOK workflow: download and verify the public certificate, choose a temporary password in mokutil, confirm enrollment in MOK Manager, then verify after reboot.](/images/2026/eac-mok-enrollment.svg)
+
+Download the public certificate from Universal Blue. This is a public signing certificate, not a private key:
+
+```bash
+curl --fail --location \
+  https://raw.githubusercontent.com/ublue-os/akmods/main/certs/public_key.der \
+  --output ./ublue.der
+openssl x509 -inform DER -in ./ublue.der -noout -subject -fingerprint -sha256
+```
+
+Our certificate had this SHA-256 fingerprint. Compare the full value with the current upstream certificate; investigate any change before trusting it:
+
+```text
+4E:5C:68:47:4C:B1:33:FD:89:84:D9:59:97:62:CE:CE:91:00:C3:E6:CD:8A:97:09:AE:AA:BD:85:DD:9E:70:D1
+```
+
+Export existing MOKs before changing them:
+
+```bash
+mkdir -p ./mok-before
+(cd ./mok-before && sudo mokutil --export)
+sudo mokutil --list-enrolled
+```
+
+Queue the new certificate:
+
+```bash
+sudo mokutil --import ./ublue.der
+```
+
+**This is where you set the MOK password.** After any normal sudo authentication, `mokutil` asks for `input password` and `input password again`. Choose a temporary password you can enter using the firmware keyboard layout. It is separate from your Linux login password. Keep it available for the next reboot; do not put it in a command, script, or article screenshot.
+
+Our computer also had an **Arch Secure Boot** MOK. EAC requires all MOKs to be recognized, so we queued removal of that specific certificate after replacing the drivers. Inspect each exported file to identify yours:
+
+```bash
+openssl x509 -inform DER -in ./mok-before/MOK-0001.der -noout -subject -fingerprint -sha256
+```
+
+The filename is an example, not a fixed identity. Only after identifying the unwanted certificate and checking its dependents, run `sudo mokutil --delete` with that file's actual path. It asks for a confirmation password too. We used the same temporary password for both requests. Keep Fedora's certificate; do not use a blanket MOK reset.
+
+Check the pending requests:
+
+```bash
+sudo mokutil --list-new
+sudo mokutil --list-delete
+```
+
+At reboot, the blue **MOK Manager** screen asks you to confirm the queued changes. Choose **Enroll MOK**, inspect the certificate, continue, confirm, and enter the temporary password. Confirm the queued key deletion as well; menu wording can vary by shim version. Complete both requests rather than choosing normal boot with changes still pending.
+
+After booting, verify:
+
+```bash
+sudo mokutil --test-key ./ublue.der
+sudo mokutil --list-enrolled
+sudo mokutil --list-new
+sudo mokutil --list-delete
+```
+
+Our enrolled list now contains Fedora and Universal Blue, with no pending requests.
+
+### Verify the kernel signature and rebuild its boot image
+
+Convert the certificate to PEM for `sbverify`:
+
+```bash
+openssl x509 -inform DER -in ./ublue.der -out ./ublue.pem
+sudo sbverify --cert ./ublue.pem /boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64
+```
+
+Our result was `Signature verification OK`. Check the installed module identities too:
+
+```bash
+modinfo -k 7.3.6-ogc3.1.fc45.x86_64 -F signer nvidia
+modinfo -k 7.3.6-ogc3.1.fc45.x86_64 -F signer evdi
+modinfo -k 7.3.6-ogc3.1.fc45.x86_64 -F signer sc0710
+```
+
+All three reported `ublue kernel`. Signer text is useful inspection evidence; successful loading with Secure Boot enforced is the stronger runtime check.
+
+The NVIDIA package omitted its modules from the initramfs by default. We used this user-owned override, after backing up any existing file at that path:
+
+```bash
+sudoedit /etc/dracut.conf.d/99-eac-nvidia.conf
+```
+
+```text
+omit_drivers=""
+force_drivers+=" nvidia nvidia_drm nvidia_modeset nvidia_uvm "
+```
+
+Clearing `omit_drivers` also clears other earlier driver omissions; inspect your existing dracut configuration before copying this override. Build the image only after the matching NVIDIA kmod is installed:
 
 ```bash
 sudo dracut --force --kver 7.3.6-ogc3.1.fc45.x86_64
 sudo grubby --set-default /boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64
 ```
 
-The first kernel-install attempt ran before the NVIDIA module was in place and logged a missing-module error. The subsequent boot-image rebuild completed successfully. The old DisplayLink service also produced missing-unit messages during replacement; the new service is enabled for the next boot. Local DKMS build attempts reported missing kernel development files, but the signed prebuilt modules do not require local compilation. Automatic rebuilding of the old `sc0710` DKMS source was disabled to avoid replacing the signed module.
+We initially hit a missing-NVIDIA-module error when the kernel install ran before its matching module was installed. Reinstalling the correct OGC kmod and rebuilding the initramfs resolved it.
 
-Then test every DisplayLink monitor and the capture card.
+### Add the EAC boot settings
 
-We temporarily version-locked the kernel and driver packages to prevent a routine update from separating the matched set. These locks also defer kernel security updates: review and update the complete signed set promptly, then revise the locks. GPU firmware was left unlocked.
+![The verified trust chain runs from UEFI Secure Boot through Fedora shim and GRUB to the Universal Blue-signed OGC kernel and signed device drivers; EAC also checks TPM measurements, IOMMU, lockdown, kexec, and BPF.](/images/2026/eac-boot-chain.svg)
 
-Prebuilt modules must match the kernel they were built for. Update the kernel, NVIDIA userspace, and signed modules together. Do not assume a normal kernel update will produce a new trusted module through local DKMS or akmods builds.
+Back up the selected boot entry before changing it. Apply these arguments to the tested OGC kernel, leaving older kernel entries unchanged:
 
-**Testing status:** Package installation and on-disk signature inspection completed on this machine. Rebooted graphics, DisplayLink, capture-card operation, Secure Boot, and a complete Fortnite match remain unverified. These steps are not yet a fully tested EAC installation recipe.
+```bash
+sudo grubby --update-kernel=/boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64 \
+  --args="lockdown=integrity sysctl.kernel.kexec_load_disabled=1 iommu.passthrough=0"
+sudo grubby --info=DEFAULT
+```
+
+`lockdown=integrity` restricts kernel tampering. The `sysctl` boot argument disables kexec before userspace starts. `iommu.passthrough=0` selects translated DMA rather than bypassing the IOMMU. These arguments are documented in the [Linux kernel parameter reference](https://docs.kernel.org/admin-guide/kernel-parameters.html).
+
+Our AMD system already had IOMMU enabled in firmware and BPF in its active LSM list, so no replacement `lsm=` list was needed. Other hardware or kernels may need additional configuration; these arguments cannot enable missing firmware features.
+
+First boot the signed OGC set with Secure Boot still off if you are migrating from a working unsigned setup. Confirm NVIDIA, DisplayLink, and capture work. Then reboot into UEFI, enable Secure Boot, and boot the same OGC entry. Keep TPM 2.0 and IOMMU enabled. Do not clear the TPM or reset firmware keys.
+
+### What passed on this computer
+
+After the Secure Boot reboot, these checks passed:
+
+| Check | Observed result |
+| --- | --- |
+| Running kernel | `7.3.6-ogc3.1.fc45.x86_64` |
+| Secure Boot | Enabled |
+| Lockdown | `none [integrity] confidentiality` |
+| Kexec | `kernel.kexec_load_disabled = 1` |
+| Active LSMs | Includes `bpf` |
+| TPM | Version 2; measured boot log records the kernel and arguments |
+| IOMMU | Translated domain; interrupt remapping enabled |
+| NVIDIA | RTX 4070 SUPER, driver 620.85.02 |
+| DisplayLink | `evdi` loaded; `displaylink.service` running |
+| Capture card | `sc0710` loaded; capture sessions logged without overruns |
+| MOKs | Fedora and Universal Blue |
+
+Use these commands after your own reboot:
+
+```bash
+uname -r
+mokutil --sb-state
+cat /sys/kernel/security/lockdown
+cat /sys/kernel/security/lsm
+sysctl kernel.kexec_load_disabled
+cat /sys/class/tpm/tpm0/tpm_version_major
+nvidia-smi
+systemctl status displaylink.service
+sudo journalctl -b -k | rg 'Default domain type|Interrupt remapping'
+```
+
+To inspect measured boot, install `tpm2-tools` and decode the firmware event log:
+
+```bash
+sudo tpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements
+```
+
+These results verify host configuration, not EAC's final attestation decision. We have not yet completed Fortnite's anti-cheat installation or a full match on this machine.
+
+### Monitor layout and Wi-Fi after switching kernels
+
+Our dwm-titus layout reset after the driver change. We restored its saved display profile before positioning the DisplayLink Elgato output. This returned DP-0 to primary at 2560x1440 and 164.83 Hz, with HDMI above it and Elgato to its right. The layout persisted after reboot. This is a desktop configuration fix, not an EAC requirement.
+
+The Intel AX210 also reported missing `iwlwifi-ty-a0-gf-a0-89.ucode`. Fedora provides it in a separate package:
+
+```bash
+sudo dnf install iwlwifi-mvm-firmware
+```
+
+The package was installed and the requested firmware file is present. Wi-Fi still needs a driver reload or reboot to verify it starts; Ethernet was working throughout.
+
+### Updates and recovery
+
+Prebuilt modules must match the kernel. We temporarily version-locked the kernel and driver packages so normal updates could not separate the working set. GPU firmware remained unlocked. These locks defer security fixes too: review new signed builds promptly, replace the complete matched set, and revise the locks rather than leaving this snapshot pinned indefinitely.
+
+Inspect existing locks with `sudo dnf versionlock list`. Manage only the packages belonging to this setup; do not clear unrelated locks. The affected set includes kernel packages, NVIDIA userspace and kmod packages, and the optional DisplayLink and capture-card packages.
+
+If boot fails, an older entry remains available in GRUB, but restoring the old NVIDIA stack may also require the cached RPM Fusion packages and disabling Secure Boot for locally signed modules. Review a recovery `dnf install --allowerasing` transaction before accepting it. Our backups were saved under `/var/lib/eac-driver-migration/`; the reader commands above use `$HOME/eac-migration/`. The full rollback has not been tested.
 
 ## Install and launch Fortnite
 
