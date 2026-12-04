@@ -1,6 +1,26 @@
 {
-  "updated": "2026-10-13T00:40:58Z",
+  "updated": "2026-11-13T00:22:13Z",
   "items": [
+    {
+      "videoId": "LEcDba7tR_U",
+      "title": "🔴 Switching to T3 Code",
+      "description": "",
+      "publishedAt": "2026-11-12T19:26:13Z",
+      "date": "November 12, 2026",
+      "thumbnail": "https://i.ytimg.com/vi/LEcDba7tR_U/mqdefault.jpg",
+      "twitchVodId": "2926972381",
+      "hasChatReplay": true
+    },
+    {
+      "videoId": "dyzJ6a1_0Vw",
+      "title": "🔴 Linutil Returns...",
+      "description": "I’m back on stream and picking up Linutil again. I update dependencies, review pull requests, and test the RPM Fusion changes. Then a Windows VM that won’t boot turns into a live troubleshooting session with Codex. I get Windows running again and trace the failure to a QEMU change that affected nested virtualization after a Fedora upgrade.\n\nI also walk through WinUtil’s approach to debloating Windows, demo a reusable Windows setup, and show how to report issues for WinOneShot.\n\n00:00 Stream Starts\n11:05 WinUtil PR Review\n24:54 Windows VM Troubleshooting\n43:21 Linutil Returns\n1:25:45 WinUtil Preset Demo\n1:38:01 Codex Tackles Windows\n2:06:44 Windows Boots Again\n2:30:58 WinOneShot Issue Tracker\n2:49:34 QEMU Root Cause\n3:15:32 Future Stream Plans",
+      "publishedAt": "2026-11-10T15:56:15Z",
+      "date": "November 10, 2026",
+      "thumbnail": "https://i.ytimg.com/vi/dyzJ6a1_0Vw/mqdefault.jpg",
+      "twitchVodId": "2924997180",
+      "hasChatReplay": true
+    },
     {
       "videoId": "R7ks4_B3U0Q",
       "title": "🔴 Artcraft - Photoshop/Word Clones Testing and Development",
@@ -448,7 +468,7 @@
       "publishedAt": "2026-01-07T04:16:31Z",
       "date": "January 07, 2026",
       "thumbnail": "https://i.ytimg.com/vi/h289E4lPFVs/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -458,7 +478,7 @@
       "publishedAt": "2026-01-06T01:32:32Z",
       "date": "January 06, 2026",
       "thumbnail": "https://i.ytimg.com/vi/iih8kLYXMLA/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -468,7 +488,7 @@
       "publishedAt": "2025-12-18T17:59:17Z",
       "date": "December 18, 2025",
       "thumbnail": "https://i.ytimg.com/vi/DnTNOPs5PKw/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -478,7 +498,7 @@
       "publishedAt": "2025-12-18T18:13:41Z",
       "date": "December 18, 2025",
       "thumbnail": "https://i.ytimg.com/vi/Ka-h0qI4EFA/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -488,7 +508,7 @@
       "publishedAt": "2025-12-11T16:29:08Z",
       "date": "December 11, 2025",
       "thumbnail": "https://i.ytimg.com/vi/HQxIqlogrZg/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -498,7 +518,7 @@
       "publishedAt": "2025-12-02T21:54:04Z",
       "date": "December 02, 2025",
       "thumbnail": "https://i.ytimg.com/vi/7nyDbJU3F-U/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -508,7 +528,7 @@
       "publishedAt": "2025-12-02T17:48:05Z",
       "date": "December 02, 2025",
       "thumbnail": "https://i.ytimg.com/vi/aB578qnJovc/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -518,7 +538,7 @@
       "publishedAt": "2025-12-01T18:16:17Z",
       "date": "December 01, 2025",
       "thumbnail": "https://i.ytimg.com/vi/geIW9DSkRVQ/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -528,7 +548,7 @@
       "publishedAt": "2025-10-21T20:33:33Z",
       "date": "October 21, 2025",
       "thumbnail": "https://i.ytimg.com/vi/rMvrbTdC7Hg/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -538,7 +558,7 @@
       "publishedAt": "2025-10-09T21:18:16Z",
       "date": "October 09, 2025",
       "thumbnail": "https://i.ytimg.com/vi/mvbN8-pTMk8/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -548,7 +568,7 @@
       "publishedAt": "2025-10-14T00:53:42Z",
       "date": "October 14, 2025",
       "thumbnail": "https://i.ytimg.com/vi/CwPwwW60pyE/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -558,7 +578,7 @@
       "publishedAt": "2025-10-09T14:54:03Z",
       "date": "October 09, 2025",
       "thumbnail": "https://i.ytimg.com/vi/6QdW183cD6A/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -568,7 +588,7 @@
       "publishedAt": "2025-10-23T16:33:41Z",
       "date": "October 23, 2025",
       "thumbnail": "https://i.ytimg.com/vi/x-TSKbnfKXE/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -578,7 +598,7 @@
       "publishedAt": "2025-10-27T15:51:23Z",
       "date": "October 27, 2025",
       "thumbnail": "https://i.ytimg.com/vi/ZK_XfXZWsIU/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -588,7 +608,7 @@
       "publishedAt": "2026-02-05T16:47:44Z",
       "date": "February 05, 2026",
       "thumbnail": "https://i.ytimg.com/vi/LtxDh47t81Y/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -598,7 +618,7 @@
       "publishedAt": "2025-10-09T14:32:40Z",
       "date": "October 09, 2025",
       "thumbnail": "https://i.ytimg.com/vi/Jeh3s3o1GlM/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -608,7 +628,7 @@
       "publishedAt": "2025-10-09T14:32:40Z",
       "date": "October 09, 2025",
       "thumbnail": "https://i.ytimg.com/vi/wCU7FBih9cM/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -618,7 +638,7 @@
       "publishedAt": "2025-10-09T14:32:40Z",
       "date": "October 09, 2025",
       "thumbnail": "https://i.ytimg.com/vi/sN1X7SK12B0/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -628,7 +648,7 @@
       "publishedAt": "2025-10-09T14:32:40Z",
       "date": "October 09, 2025",
       "thumbnail": "https://i.ytimg.com/vi/L87b01P7IxE/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -638,7 +658,7 @@
       "publishedAt": "2025-10-09T14:32:40Z",
       "date": "October 09, 2025",
       "thumbnail": "https://i.ytimg.com/vi/GIbNNup9OoM/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
@@ -648,7 +668,7 @@
       "publishedAt": "2025-10-09T14:32:40Z",
       "date": "October 09, 2025",
       "thumbnail": "https://i.ytimg.com/vi/4d7ox2IGeB0/mqdefault.jpg",
-      "twitchVodId": "2689857224",
+      "twitchVodId": null,
       "hasChatReplay": true
     },
     {
