@@ -3,10 +3,6 @@ name: Scheduled CodeQL
 on:
   push:
     branches: [master]
-    paths-ignore:
-      - "src/content/posts/**"
-      - "public/images/**"
-      - "tests/contracts/published-post-urls.json"
   schedule:
     - cron: "27 4 * * 2"
 

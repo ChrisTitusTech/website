@@ -4,6 +4,7 @@ import {
   mkdirSync,
   rmSync,
   readFileSync,
+  symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -86,6 +87,31 @@ describe("article validation scope", () => {
       );
       git("commit", "-qm", "rename");
       expect(classifyRange(base, git("rev-parse", "HEAD"), root)).toBe(false);
+      const beforeLink = git("rev-parse", "HEAD");
+      symlinkSync(
+        "renamed.md",
+        path.join(root, "src/content/posts/2026/linked.md"),
+      );
+      git("add", ".");
+      git("commit", "-qm", "add article symlink");
+      expect(classifyRange(beforeLink, git("rev-parse", "HEAD"), root)).toBe(
+        false,
+      );
+      const beforeAsset = git("rev-parse", "HEAD");
+      mkdirSync(path.join(root, "public/images/2026"), { recursive: true });
+      symlinkSync(
+        "missing.png",
+        path.join(root, "public/images/2026/linked.png"),
+      );
+      writeFileSync(
+        path.join(root, "src/content/posts/2026/renamed.md"),
+        "third",
+      );
+      git("add", ".");
+      git("commit", "-qm", "article with asset symlink");
+      expect(classifyRange(beforeAsset, git("rev-parse", "HEAD"), root)).toBe(
+        false,
+      );
       expect(classifyRange("0".repeat(40), base, root)).toBe(false);
       expect(classifyRange("--help", base, root)).toBe(false);
       expect(classifyRange(base, base, root)).toBe(false);

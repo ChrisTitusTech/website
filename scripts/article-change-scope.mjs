@@ -27,15 +27,22 @@ export function classifyRange(base, head, cwd = process.cwd()) {
     return false;
   const result = spawnSync(
     "git",
-    ["diff", "--name-status", "-z", "--no-renames", base, head, "--"],
+    ["diff", "--raw", "--no-abbrev", "-z", "--no-renames", base, head, "--"],
     { cwd, encoding: "utf8" },
   );
   if (result.status !== 0) return false;
   const fields = result.stdout.split("\0");
   if (fields.pop() !== "" || fields.length % 2) return false;
   const changes = [];
-  for (let i = 0; i < fields.length; i += 2)
-    changes.push({ status: fields[i], path: fields[i + 1] });
+  for (let i = 0; i < fields.length; i += 2) {
+    // Only ordinary files qualify, including additions (old mode 000000).
+    const header =
+      /^:(?:000000|100644|100755) (?:100644|100755) [a-f0-9]{40} [a-f0-9]{40} ([AM])$/.exec(
+        fields[i],
+      );
+    if (!header) return false;
+    changes.push({ status: header[1], path: fields[i + 1] });
+  }
   return isArticleOnly(changes);
 }
 
