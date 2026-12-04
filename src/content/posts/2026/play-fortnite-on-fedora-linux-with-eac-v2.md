@@ -5,13 +5,152 @@ url: /play-fortnite-on-fedora-linux-with-eac-v2/
 categories:
   - "Linux"
 tags: ["Fedora", "Gaming", "NVIDIA", "Secure Boot"]
-description: "Set up Fedora 45 with a signed OGC kernel, NVIDIA drivers, Universal Blue MOK enrollment, and the Linux security settings required by EAC v2."
+description: "Set up Fedora 45 with the Universal Blue signing key, a signed OGC kernel, and the boot settings required by EAC v2."
 draft: false
 ---
 
-Fortnite is finally playable on Linux through Proton. Epic launched its EAC Linux v2 beta on December 2, 2026, and Fedora is among the distributions it has tested. Here is how to approach setup on Fedora, what Secure Boot actually needs to verify, and where NVIDIA users can get stuck.
+Fortnite's EAC Linux v2 beta runs the Windows game through Proton. On Fedora Workstation, enroll the Universal Blue signing key first, install the signed Open Gaming Collective (OGC) kernel with the EAC boot arguments, then enable Secure Boot and check the running system.
 
 <!--more-->
+
+These commands target Fedora 45 Workstation on x86_64. Atomic desktops such as Silverblue use a different installation workflow. Before changing the boot configuration, save your disk-encryption recovery information and keep a working Fedora kernel in GRUB. Check the Fedora section of the [official EAC Linux setup guide](https://www.easy.ac/support/articles#linux-setup) for current requirements. If you use a Flatpak launcher, follow the guide's **If using Flatpak** section for host permissions.
+
+## 1. Enroll the Universal Blue signing key
+
+![The MOK workflow: download and verify the public certificate, choose a temporary password in mokutil, confirm enrollment in MOK Manager, then verify after reboot.](/images/2026/eac-mok-enrollment.svg)
+
+[Open the diagram at full size](/images/2026/eac-mok-enrollment.svg).
+
+On an existing Workstation install, run `sudo dnf upgrade --refresh` and reboot into the updated Fedora kernel before starting enrollment.
+
+Download the public certificate from Universal Blue. This is a public signing certificate, not a private key:
+
+```bash
+sudo dnf install mokutil openssl
+mkdir -p "$HOME/eac-migration"
+cd "$HOME/eac-migration"
+curl --fail --location \
+  https://raw.githubusercontent.com/ublue-os/akmods/main/certs/public_key.der \
+  --output ./ublue.der
+openssl x509 -inform DER -in ./ublue.der -noout -subject -fingerprint -sha256
+```
+
+Our certificate had this SHA-256 fingerprint. Compare the full value with the current upstream certificate; investigate any change before trusting it:
+
+```text
+4E:5C:68:47:4C:B1:33:FD:89:84:D9:59:97:62:CE:CE:91:00:C3:E6:CD:8A:97:09:AE:AA:BD:85:DD:9E:70:D1
+```
+
+Export existing MOKs before changing them:
+
+```bash
+mkdir -p ./mok-before
+(cd ./mok-before && sudo mokutil --export)
+sudo mokutil --list-enrolled
+```
+
+Queue the new certificate:
+
+```bash
+sudo mokutil --import ./ublue.der
+```
+
+**This is where you set the MOK password.** After any normal sudo authentication, `mokutil` asks for `input password` and `input password again`. Choose a temporary password you can enter using the firmware keyboard layout. It is separate from your Linux login password. Keep it available for the next reboot; do not put it in a command, script, or article screenshot.
+
+Check the pending requests:
+
+```bash
+sudo mokutil --list-new
+sudo mokutil --list-delete
+```
+
+At reboot, the blue **MOK Manager** screen asks you to confirm the queued changes. Choose **Enroll MOK**, inspect the certificate, continue, confirm, and enter the temporary password. Finish enrollment and boot back into Fedora.
+
+After booting, confirm that the key is enrolled before installing the kernel:
+
+```bash
+cd "$HOME/eac-migration"
+sudo mokutil --test-key ./ublue.der
+sudo mokutil --list-enrolled
+sudo mokutil --list-new
+sudo mokutil --list-delete
+```
+
+## 2. Install the signed OGC kernel and add the EAC v2 boot arguments
+
+Universal Blue publishes the signed kernel RPMs in its [akmods image repository](https://github.com/ublue-os/akmods). The Fedora 45 image below is pinned to the build used in this guide. Follow the repository's [image verification instructions](https://github.com/ublue-os/akmods#verification) before installing packages from it. If your machine depends on out-of-tree modules, prepare the matching signed modules before switching kernels. See [Troubleshooting](#troubleshooting) for the driver migration.
+
+```bash
+cd "$HOME/eac-migration"
+sudo dnf install podman sbsigntools grubby
+mkdir -p ogc-kernel
+extra_image=ghcr.io/ublue-os/akmods-extra@sha256:58c7e8dada0b9798f218dc60f584e9e55e298ea211085be9c3b6f5c7916d784c
+podman pull "$extra_image"
+extra_container=$(podman create "$extra_image" /bin/true)
+podman cp "$extra_container:/kernel-rpms/." ./ogc-kernel/
+podman rm "$extra_container"
+sudo dnf --setopt=installonly_limit=0 install ./ogc-kernel/kernel-core-*.rpm \
+  ./ogc-kernel/kernel-modules-*.rpm ./ogc-kernel/kernel-7*.rpm
+```
+
+Check that the installed kernel is signed by the key enrolled in step 1. Continue once `sbverify` reports `Signature verification OK`.
+
+```bash
+kernel=/boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64
+openssl x509 -inform DER -in ./ublue.der -out ./ublue.pem
+sudo sbverify --cert ./ublue.pem "$kernel"
+```
+
+![The verified trust chain runs from UEFI Secure Boot through Fedora shim and GRUB to the Universal Blue-signed OGC kernel and signed device drivers; EAC also checks TPM measurements, IOMMU, lockdown, kexec, and BPF.](/images/2026/eac-boot-chain.svg)
+
+[Open the diagram at full size](/images/2026/eac-boot-chain.svg).
+
+Back up the selected boot entry before changing it. Apply these arguments to the tested OGC kernel, leaving older kernel entries unchanged:
+
+```bash
+sudo cp -a /boot/loader "$HOME/eac-migration/loader-before-eac"
+sudo grubby --update-kernel="$kernel" \
+  --args="lockdown=integrity sysctl.kernel.kexec_load_disabled=1 iommu.passthrough=0 intel_iommu=on"
+sudo grubby --set-default "$kernel"
+sudo grubby --info=DEFAULT
+```
+
+`lockdown=integrity` restricts kernel tampering. The `sysctl` boot argument disables kexec before userspace starts. `iommu.passthrough=0` selects translated DMA rather than bypassing the IOMMU. These arguments are documented in the [Linux kernel parameter reference](https://docs.kernel.org/admin-guide/kernel-parameters.html).
+
+**Fortnite compatibility requirement:** Include `intel_iommu=on` even on AMD systems. The Intel-specific flag does not configure the AMD IOMMU, but Fortnite still requires it in the kernel command line. Keep the actual AMD IOMMU enabled in firmware and retain `iommu.passthrough=0`; the Intel flag does not replace those settings.
+
+## 3. Enable Secure Boot, reboot, and verify
+
+In UEFI, enable Secure Boot, TPM 2.0, and IOMMU. Firmware may label the TPM as Intel PTT or AMD fTPM and the IOMMU as Intel VT-d or AMD IOMMU. Save the settings and boot the OGC entry. Leave the TPM contents and existing firmware keys intact.
+
+```bash
+uname -r
+cat /proc/cmdline
+mokutil --sb-state
+cat /sys/kernel/security/lockdown
+sysctl kernel.kexec_load_disabled
+cat /sys/kernel/security/lsm
+cat /sys/class/tpm/tpm0/tpm_version_major
+sudo journalctl -b -k | grep -Ei 'Default domain type|Interrupt remapping'
+```
+
+Compare `uname -r` with the OGC release from step 2 and check that all four arguments appear in `/proc/cmdline`. Look for Secure Boot enabled, `[integrity]` in the lockdown output, a kexec value of `1`, and `bpf` in the active LSM list. The TPM should report version `2` and the IOMMU boot log should show a translated default domain.
+
+To inspect measured boot, install `tpm2-tools` and decode the firmware event log:
+
+```bash
+sudo tpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements
+```
+
+Look for the kernel and its arguments in the measured boot log. These checks establish the host configuration. EAC makes its own attestation decision when you launch the game.
+
+## Install and launch Fortnite
+
+Once the official Fedora setup is complete, follow the [Epic Games Launcher link in Epic's announcement](https://launcher.epicgames.com/) for the current Linux installation instructions. Sign in to your Epic account and install Fortnite through the launcher. The game itself remains the Windows build running through Proton.
+
+On the first protected launch, Epic says you will be prompted to install its anti-cheat systemd service. Complete that official prompt. Do not download a replacement anti-cheat installer from a forum or run the game launcher as root.
+
+Launch the game and test an ordinary supported match. Reaching the launcher or lobby alone is not evidence that a full match works. Tournament play remains outside the Linux beta's supported scope.
 
 ## What changed
 
@@ -21,16 +160,14 @@ EAC Linux v2 does **not** install a separate kernel module. It uses Linux's exis
 
 ## Windows EAC versus Linux EAC v2
 
-> On Windows, EAC installs its own driver deep inside the operating system. On Linux, it uses built-in security tools with more defined limits. It still has powerful monitoring access while you play, but on my machine, it shut down and removed its monitoring hooks when Fortnite closed. That doesn't necessarily mean it collects less data.
-
-That shutdown behavior is an observation from my machine, not a guarantee about every EAC version or game. [Epic describes](https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2) a Windows kernel driver and a Linux systemd service with eBPF logic. Epic also says the Windows driver starts with the protected game and stops when it exits. Linux is not the only platform where EAC is intended to stop after play.
+[Epic describes](https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2) a Windows kernel driver and a Linux systemd service with eBPF logic. Epic also says the Windows driver starts with the protected game and stops when it exits. Linux is not the only platform where EAC is intended to stop after play.
 
 | Detail | Windows EAC | Linux EAC v2 |
 | --- | --- | --- |
 | Kernel integration | EAC's own kernel-mode driver | eBPF programs using kernel-provided interfaces; no separate EAC kernel module |
 | Execution limits | Kernel-driver APIs and Windows platform protections | BPF verifier, program-type rules, permitted helpers, and attachment points |
 | Runtime protection | Driver works with the anti-cheat's other components | Privileged service and eBPF logic, including BPF LSM support |
-| Shutdown | Epic says its driver stops when the game exits | Epic says its service stops; I observed monitoring-hook cleanup too |
+| Shutdown | Epic says its driver stops when the game exits | Epic says its service stops |
 | Privacy conclusion | Driver architecture alone does not establish collection scope | eBPF architecture alone does not establish collection scope |
 
 ### What the Windows kernel driver can do
@@ -51,47 +188,28 @@ Epic specifically describes using BPF LSM to help prevent other processes from r
 
 ### What stops when Fortnite closes?
 
-In my observed run, the anti-cheat stopped and its monitoring hooks were removed after Fortnite closed. That is useful lifecycle evidence. The built-in Linux BPF subsystem itself remains available afterward; removing EAC's attachments does not remove Linux's BPF support.
-
 Do not infer cleanup solely from a service showing `inactive`. BPF program lifetime depends on references and attachment ownership: some attachments can outlive the process that created them, as the [Linux BPF system-call documentation](https://man7.org/linux/man-pages/man2/bpf.2.html) explains. Compare the relevant programs and attachments before launch, during play, and after exit. Other legitimate software may also use BPF, so an unrelated remaining program is not evidence that EAC stayed active.
 
-Stopping monitoring also does not undo data already collected or transmitted during the session. Establishing collection scope, retention, or whether Linux collects less than Windows would require separate evidence about EAC's implementation and data handling. The architecture and this shutdown observation do not answer those privacy questions.
+Stopping monitoring also does not undo data already collected or transmitted during the session. Establishing collection scope, retention, or whether Linux collects less than Windows would require separate evidence about EAC's implementation and data handling.
 
-## Start with Fedora and check your hardware
+## What this means for Linux gaming
 
-This guide targets a conventional Fedora Workstation installation. Atomic desktops such as Silverblue have a different update workflow; do not apply Workstation package commands to them.
+Fortnite's beta is a meaningful change, but it comes with a more constrained boot environment. Stock Fedora signing is a useful foundation; custom kernels and locally signed drivers need closer attention. EAC v2 support also does not automatically enable every other EAC game. Epic plans to open the new implementation to other developers after validating it with Fortnite.
 
-Update Workstation before configuring the game:
+## Troubleshooting
 
-```bash
-sudo dnf upgrade --refresh
-```
+### If EAC rejects the system
 
-Reboot into the updated Fedora kernel. Keep the stock Fedora boot chain and kernel as your starting point.
+Record the exact error, then work through the failed requirement rather than changing several settings at once:
 
-Enable TPM 2.0 and IOMMU in your motherboard's UEFI settings. If Secure Boot is currently disabled, leave it disabled until the signed replacement drivers and their key are installed and tested below. Vendors may call the TPM Intel PTT or AMD fTPM. IOMMU may appear as Intel VT-d or AMD IOMMU; CPU virtualization alone is not the same setting. Consult your hardware manual for the exact names.
+- **Secure Boot or signing error:** Verify the running Fedora kernel, boot chain, loaded modules, and enrolled MOKs.
+- **IOMMU error:** Check both firmware settings and the kernel configuration required by the official guide. Remove conflicting passthrough configuration only after understanding its purpose.
+- **Lockdown, BPF, or kexec error:** Recheck the Fedora setup instructions and reboot before testing again.
+- **Flatpak integration error:** Follow the separate Flatpak section of the official support page.
 
-Before changing firmware settings, save any disk-encryption recovery information you need. Do not clear the TPM or delete Secure Boot keys as a setup shortcut.
+Epic says a system that fails these requirements receives an error rather than an automatic cheating ban merely for attempting to start the game.
 
-## Secure Boot is only one part of the check
-
-Epic's [technical requirements](https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2) cover the whole boot session:
-
-- A kernel and loaded kernel modules signed with recognized keys.
-- Secure Boot with recognized signing keys.
-- TPM 2.0 and a measured boot log.
-- IOMMU enabled, with passthrough disabled on non-handheld systems.
-- Kernel lockdown integrity mode explicitly enabled at boot.
-- Kexec explicitly disabled at boot.
-- The BPF Linux Security Module enabled and active.
-
-Fedora's Secure Boot CA is on Epic's recognized key list. That does not mean every customized Fedora installation passes. A custom kernel, locally signed module, or incompatible boot configuration can still fail verification.
-
-Open the [official EAC Linux setup guide](https://www.easy.ac/support/articles#linux-setup), expand **Fedora**, and apply its current distribution-specific configuration before installing the game. If your launcher uses Flatpak, expand **If using Flatpak** as well. Those instructions are the authority for the current boot arguments and host integration; avoid substituting an older Wine guide.
-
-The host configuration below was verified on our Fedora 45 computer. Launcher-specific setup, including any Flatpak permissions, still comes from the current official guide. We have not yet verified a complete Fortnite match on this machine.
-
-## Check the running system
+### Check the running system
 
 For a quick overview, paste this command into Bash:
 
@@ -101,22 +219,7 @@ echo -e "Secure Boot: $(mokutil --sb-state 2>/dev/null || bootctl status 2>/dev/
 
 This is a diagnostic summary, not a complete EAC verifier. The TPM line checks for a device, not its version or measured boot. An unavailable file may reflect permissions rather than a missing feature. `Sig Enforce: N` does not by itself mean unsigned modules are permitted: lockdown can enforce module signatures separately. The IOMMU line inspects group 0 only; confirm the boot log too. No shell command here proves that EAC accepts the machine.
 
-These commands inspect your current boot; they do not configure EAC:
-
-```bash
-mokutil --sb-state
-cat /sys/kernel/security/lockdown
-cat /sys/kernel/security/lsm
-cat /proc/cmdline
-sysctl kernel.kexec_load_disabled
-ls /sys/class/tpm/
-```
-
-If `mokutil` is missing on Workstation, install it with `sudo dnf install mokutil`.
-
-Secure Boot should report enabled. The lockdown file marks the active mode with brackets, and the LSM list must include `bpf`. Compare the boot command line and kexec result with the official Fedora instructions after rebooting. A TPM device appearing in sysfs does not by itself prove TPM 2.0 or valid measured boot, and these checks do not certify that EAC will accept the machine.
-
-## NVIDIA and custom signing keys
+### NVIDIA and custom signing keys
 
 This is the part to check before spending time downloading Fortnite. A driver can work with Fedora Secure Boot and still fail EAC's stricter trust requirements.
 
@@ -124,7 +227,7 @@ Epic requires out-of-tree modules to be built by an organization and signed with
 
 Do not assume enrolling your own key solves an EAC rejection. Check your driver's signing source against Epic's requirements. Do not remove an existing MOK without understanding which drivers depend on it, or your graphics and other hardware may stop working.
 
-## Fedora 45 hardware setup: NVIDIA, DisplayLink, and capture cards
+### Fedora 45 test hardware
 
 Our test machine started with Fedora 45, an RTX 4070 SUPER, NVIDIA 620.70.06 from RPM Fusion, and Secure Boot disabled. The NVIDIA module had a local signing identity. It also used locally built `evdi` for DisplayLink and `sc0710` for a capture card.
 
@@ -264,42 +367,7 @@ AUTOINSTALL="no"
 
 A local DKMS build is not a substitute for a module signed by a recognized organization. Missing development-file errors from the old build hook do not mean the new prebuilt module needs compiling; verify the installed module instead.
 
-### Enroll the Universal Blue key and choose the password
-
-![The MOK workflow: download and verify the public certificate, choose a temporary password in mokutil, confirm enrollment in MOK Manager, then verify after reboot.](/images/2026/eac-mok-enrollment.svg)
-
-[Open the diagram at full size](/images/2026/eac-mok-enrollment.svg).
-
-Download the public certificate from Universal Blue. This is a public signing certificate, not a private key:
-
-```bash
-curl --fail --location \
-  https://raw.githubusercontent.com/ublue-os/akmods/main/certs/public_key.der \
-  --output ./ublue.der
-openssl x509 -inform DER -in ./ublue.der -noout -subject -fingerprint -sha256
-```
-
-Our certificate had this SHA-256 fingerprint. Compare the full value with the current upstream certificate; investigate any change before trusting it:
-
-```text
-4E:5C:68:47:4C:B1:33:FD:89:84:D9:59:97:62:CE:CE:91:00:C3:E6:CD:8A:97:09:AE:AA:BD:85:DD:9E:70:D1
-```
-
-Export existing MOKs before changing them:
-
-```bash
-mkdir -p ./mok-before
-(cd ./mok-before && sudo mokutil --export)
-sudo mokutil --list-enrolled
-```
-
-Queue the new certificate:
-
-```bash
-sudo mokutil --import ./ublue.der
-```
-
-**This is where you set the MOK password.** After any normal sudo authentication, `mokutil` asks for `input password` and `input password again`. Choose a temporary password you can enter using the firmware keyboard layout. It is separate from your Linux login password. Keep it available for the next reboot; do not put it in a command, script, or article screenshot.
+### An unrecognized MOK remains enrolled
 
 Our computer also had an **Arch Secure Boot** MOK. EAC requires all MOKs to be recognized, so we queued removal of that specific certificate after replacing the drivers. Inspect each exported file to identify yours:
 
@@ -309,37 +377,11 @@ openssl x509 -inform DER -in ./mok-before/MOK-0001.der -noout -subject -fingerpr
 
 The filename is an example, not a fixed identity. Only after identifying the unwanted certificate and checking its dependents, run `sudo mokutil --delete` with that file's actual path. It asks for a confirmation password too. We used the same temporary password for both requests. Keep Fedora's certificate; do not use a blanket MOK reset.
 
-Check the pending requests:
+Confirm the queued deletion in MOK Manager on reboot. Check the enrolled keys and pending requests again as in step 1.
 
-```bash
-sudo mokutil --list-new
-sudo mokutil --list-delete
-```
+### NVIDIA modules missing from the boot image
 
-At reboot, the blue **MOK Manager** screen asks you to confirm the queued changes. Choose **Enroll MOK**, inspect the certificate, continue, confirm, and enter the temporary password. Confirm the queued key deletion as well; menu wording can vary by shim version. Complete both requests rather than choosing normal boot with changes still pending.
-
-After booting, verify:
-
-```bash
-cd "$HOME/eac-migration"
-sudo mokutil --test-key ./ublue.der
-sudo mokutil --list-enrolled
-sudo mokutil --list-new
-sudo mokutil --list-delete
-```
-
-Our enrolled list now contains Fedora and Universal Blue, with no pending requests.
-
-### Verify the kernel signature and rebuild its boot image
-
-Convert the certificate to PEM for `sbverify`:
-
-```bash
-openssl x509 -inform DER -in ./ublue.der -out ./ublue.pem
-sudo sbverify --cert ./ublue.pem /boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64
-```
-
-Our result was `Signature verification OK`. Check the installed module identities too:
+Check the installed module identities too:
 
 ```bash
 modinfo -k 7.3.6-ogc3.1.fc45.x86_64 -F signer nvidia
@@ -368,24 +410,6 @@ sudo grubby --set-default /boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64
 ```
 
 We initially hit a missing-NVIDIA-module error when the kernel install ran before its matching module was installed. Reinstalling the correct OGC kmod and rebuilding the initramfs resolved it.
-
-### Add the EAC boot settings
-
-![The verified trust chain runs from UEFI Secure Boot through Fedora shim and GRUB to the Universal Blue-signed OGC kernel and signed device drivers; EAC also checks TPM measurements, IOMMU, lockdown, kexec, and BPF.](/images/2026/eac-boot-chain.svg)
-
-[Open the diagram at full size](/images/2026/eac-boot-chain.svg).
-
-Back up the selected boot entry before changing it. Apply these arguments to the tested OGC kernel, leaving older kernel entries unchanged:
-
-```bash
-sudo grubby --update-kernel=/boot/vmlinuz-7.3.6-ogc3.1.fc45.x86_64 \
-  --args="lockdown=integrity sysctl.kernel.kexec_load_disabled=1 iommu.passthrough=0 intel_iommu=on"
-sudo grubby --info=DEFAULT
-```
-
-`lockdown=integrity` restricts kernel tampering. The `sysctl` boot argument disables kexec before userspace starts. `iommu.passthrough=0` selects translated DMA rather than bypassing the IOMMU. These arguments are documented in the [Linux kernel parameter reference](https://docs.kernel.org/admin-guide/kernel-parameters.html).
-
-**Fortnite compatibility requirement:** Include `intel_iommu=on` even on AMD systems. The Intel-specific flag does not configure the AMD IOMMU, but Fortnite still requires it in the kernel command line. Keep the actual AMD IOMMU enabled in firmware and retain `iommu.passthrough=0`; the Intel flag does not replace those settings.
 
 Our AMD system already had IOMMU enabled in firmware and BPF in its active LSM list, so no replacement `lsm=` list was needed. Other hardware or kernels may need additional configuration; these arguments cannot enable missing firmware features.
 
@@ -423,13 +447,7 @@ systemctl status displaylink.service
 sudo journalctl -b -k | rg 'Default domain type|Interrupt remapping'
 ```
 
-To inspect measured boot, install `tpm2-tools` and decode the firmware event log:
-
-```bash
-sudo tpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements
-```
-
-These results verify host configuration, not EAC's final attestation decision. The EAC shutdown behavior described above was observed on this machine, but a complete Fortnite match remains unverified.
+These results verify host configuration, not EAC's final attestation decision. The EAC shutdown behavior was observed on this machine: its monitoring hooks were removed when Fortnite closed, but a complete Fortnite match remains unverified.
 
 ### Monitor layout and Wi-Fi after switching kernels
 
@@ -483,26 +501,3 @@ sudo dnf versionlock delete "${eac_packages[@]}"
 Do not run an ordinary system upgrade while this set is unlocked. Return to the fresh staging directory before running the installation commands. Install the reviewed matching kernel, NVIDIA userspace, and required signed modules together using the installation steps above with the new artifacts. Adjust kernel-version paths, verify signatures, rebuild the initramfs, and select the new kernel. Repeat the lock-creation block immediately after installation to pin the newly installed versions, then reboot and repeat the host and hardware checks. Never pin a partially updated combination. If any required optional-driver installation fails, either complete that installation or restore the entire previous matched kernel, NVIDIA, and device-driver set before adding locks and resuming other updates. Verify the final lock list contains only the intended allowances for managed names; a leftover broad range can defeat the pin. Never use `versionlock clear` for this procedure; it would remove unrelated protections too.
 
 If boot fails, an older entry remains available in GRUB, but restoring the old NVIDIA stack may also require the cached RPM Fusion packages and disabling Secure Boot for locally signed modules. Review a recovery `dnf install --allowerasing` transaction before accepting it. Our backups were saved under `/var/lib/eac-driver-migration/`; the reader commands above use `$HOME/eac-migration/`. The full rollback has not been tested.
-
-## Install and launch Fortnite
-
-Once the official Fedora setup is complete, follow the [Epic Games Launcher link in Epic's announcement](https://launcher.epicgames.com/) for the current Linux installation instructions. Sign in to your Epic account and install Fortnite through the launcher. The game itself remains the Windows build running through Proton.
-
-On the first protected launch, Epic says you will be prompted to install its anti-cheat systemd service. Complete that official prompt. Do not download a replacement anti-cheat installer from a forum or run the game launcher as root.
-
-Launch the game and test an ordinary supported match. Reaching the launcher or lobby alone is not evidence that a full match works. Tournament play remains outside the Linux beta's supported scope.
-
-## If EAC rejects the system
-
-Record the exact error, then work through the failed requirement rather than changing several settings at once:
-
-- **Secure Boot or signing error:** Verify the running Fedora kernel, boot chain, loaded modules, and enrolled MOKs.
-- **IOMMU error:** Check both firmware settings and the kernel configuration required by the official guide. Remove conflicting passthrough configuration only after understanding its purpose.
-- **Lockdown, BPF, or kexec error:** Recheck the Fedora setup instructions and reboot before testing again.
-- **Flatpak integration error:** Follow the separate Flatpak section of the official support page.
-
-Epic says a system that fails these requirements receives an error rather than an automatic cheating ban merely for attempting to start the game.
-
-## What this means for Linux gaming
-
-Fortnite's beta is a meaningful change, but it comes with a more constrained boot environment. Stock Fedora signing is a useful foundation; custom kernels and locally signed drivers need closer attention. EAC v2 support also does not automatically enable every other EAC game. Epic plans to open the new implementation to other developers after validating it with Fortnite.
