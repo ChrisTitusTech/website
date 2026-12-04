@@ -407,7 +407,40 @@ The package was installed and the requested firmware file is present. Wi-Fi stil
 
 Prebuilt modules must match the kernel. We temporarily version-locked the kernel and driver packages so normal updates could not separate the working set. GPU firmware remained unlocked. These locks defer security fixes too: review new signed builds promptly, replace the complete matched set, and revise the locks rather than leaving this snapshot pinned indefinitely.
 
-Inspect existing locks with `sudo dnf versionlock list`. Manage only the packages belonging to this setup; do not clear unrelated locks. The affected set includes kernel packages, NVIDIA userspace and kmod packages, and the optional DisplayLink and capture-card packages.
+Before resuming normal updates, create the locks. [DNF5 versionlock](https://dnf5.readthedocs.io/en/latest/commands/versionlock.8.html) prefers installed versions when resolving a package name. Filter out uninstalled optional packages so it does not lock a repository version instead. These commands add locks without clearing existing rules. Inspect the initial list first: if any managed package name below already has custom ranges or exclusions, back up `/etc/dnf/versionlock.toml` and reconcile those rules before continuing. Adding a precise version does not override a broader existing allowance. Do not apply this generic procedure over custom rules without preserving their intent:
+
+```bash
+cd "$HOME/eac-migration"
+sudo dnf versionlock list
+
+eac_packages=()
+for package in \
+  kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra \
+  nvidia-driver nvidia-driver-common nvidia-driver-libs nvidia-driver-cuda \
+  nvidia-driver-cuda-libs nvidia-driver-selinux nvidia-kmod-common \
+  nvidia-modprobe nvidia-persistenced nvidia-settings nvidia-libXNVCtrl \
+  nvidia-xconfig libnvidia-fbc xorg-x11-nvidia kmod-nvidia \
+  kmod-evdi libevdi displaylink kmod-sc0710 sc0710; do
+  if rpm -q "$package" >/dev/null 2>&1; then
+    eac_packages+=("$package")
+  fi
+done
+printf '%s\n' "${eac_packages[@]}" > ./locked-packages.txt
+sudo dnf versionlock add "${eac_packages[@]}"
+sudo dnf versionlock list
+```
+
+Check the final list includes the installed OGC kernel, matching NVIDIA libraries and module, and any optional drivers you installed. `nvidia-gpu-firmware` is deliberately absent from this list. Keep `locked-packages.txt` as the package-name manifest for this setup.
+
+When a newer complete signed set is available, download and inspect it first. Then remove locks only for the names in this manifest, preserving rules for other packages. `versionlock delete` removes every rule for each named package, including exclusions. If you maintain custom rules for those same names, preserve and reconcile them explicitly rather than using this generic deletion step:
+
+```bash
+cd "$HOME/eac-migration"
+mapfile -t eac_packages < ./locked-packages.txt
+sudo dnf versionlock delete "${eac_packages[@]}"
+```
+
+Do not run an ordinary system upgrade while this set is unlocked. Install the reviewed matching kernel, NVIDIA userspace, and required signed modules together using the installation steps above with the new artifacts. Adjust kernel-version paths, verify signatures, rebuild the initramfs, and select the new kernel. Repeat the lock-creation block immediately after installation to pin the newly installed versions, then reboot and repeat the host and hardware checks. Never pin a partially updated combination. If any required optional-driver installation fails, either complete that installation or restore the entire previous matched kernel, NVIDIA, and device-driver set before adding locks and resuming other updates. Verify the final lock list contains only the intended allowances for managed names; a leftover broad range can defeat the pin. Never use `versionlock clear` for this procedure; it would remove unrelated protections too.
 
 If boot fails, an older entry remains available in GRUB, but restoring the old NVIDIA stack may also require the cached RPM Fusion packages and disabling Secure Boot for locally signed modules. Review a recovery `dnf install --allowerasing` transaction before accepting it. Our backups were saved under `/var/lib/eac-driver-migration/`; the reader commands above use `$HOME/eac-migration/`. The full rollback has not been tested.
 
