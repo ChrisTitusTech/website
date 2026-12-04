@@ -55,6 +55,14 @@ The host configuration below was verified on our Fedora 45 computer. Launcher-sp
 
 ## Check the running system
 
+For a quick overview, paste this command into Bash:
+
+```bash
+echo -e "Secure Boot: $(mokutil --sb-state 2>/dev/null || bootctl status 2>/dev/null | grep -i 'Secure Boot' | xargs || echo 'Unknown')\nTPM 2.0: $([ -c /dev/tpmrm0 ] && echo 'Present' || echo 'Missing')\nLockdown: $(cat /sys/kernel/security/lockdown 2>/dev/null || echo 'Unavailable')\nSig Enforce: $(cat /sys/module/module/parameters/sig_enforce 2>/dev/null || echo 'N')\nkexec Disabled: $(cat /proc/sys/kernel/kexec_load_disabled 2>/dev/null || echo '0')\nBPF LSM: $(grep -qw bpf /sys/kernel/security/lsm 2>/dev/null && echo 'Active' || echo 'Inactive')\nIOMMU Mode: $(cat /sys/kernel/iommu_groups/0/type 2>/dev/null || echo 'Disabled')"
+```
+
+This is a diagnostic summary, not a complete EAC verifier. The TPM line checks for a device, not its version or measured boot. An unavailable file may reflect permissions rather than a missing feature. `Sig Enforce: N` does not by itself mean unsigned modules are permitted: lockdown can enforce module signatures separately. The IOMMU line inspects group 0 only; confirm the boot log too. No shell command here proves that EAC accepts the machine.
+
 These commands inspect your current boot; they do not configure EAC:
 
 ```bash
@@ -110,7 +118,7 @@ sudo cp -a /boot/loader "$HOME/eac-migration/loader-before"
 sudo cp -a /etc/yum.repos.d "$HOME/eac-migration/repos-before"
 sudo cp -a /etc/dracut.conf.d "$HOME/eac-migration/dracut-before"
 mkdir -p "$HOME/eac-migration/rpmfusion-recovery"
-dnf download --resolve --destdir="$HOME/eac-migration/rpmfusion-recovery" \
+dnf download --resolve --alldeps --destdir="$HOME/eac-migration/rpmfusion-recovery" \
   xorg-x11-drv-nvidia akmod-nvidia xorg-x11-drv-nvidia-cuda \
   xorg-x11-drv-nvidia-libs.i686
 ```
