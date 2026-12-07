@@ -35,7 +35,7 @@
     "validate:content": "npm run format:check && npm test && npm run build && npm run validate:routes"
   },
   "dependencies": {
-    "@astrojs/rss": "4.0.19",
+    "@astrojs/rss": "4.0.20",
     "@astrojs/sitemap": "3.7.6",
     "astro": "7.4.13",
     "gray-matter": "4.0.3",
