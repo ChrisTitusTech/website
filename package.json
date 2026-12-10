@@ -37,7 +37,7 @@
   "dependencies": {
     "@astrojs/rss": "4.0.19",
     "@astrojs/sitemap": "3.7.6",
-    "astro": "7.4.13",
+    "astro": "7.4.14",
     "gray-matter": "4.0.3",
     "markdown-it": "15.0.3",
     "reading-time": "1.5.0",
