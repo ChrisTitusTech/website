@@ -1,6 +1,9 @@
 import checkIcon from "../icons/check.svg?raw";
 import errorIcon from "../icons/error.svg?raw";
 import arrowRightIcon from "../icons/arrow-right.svg?raw";
+import { initAnalytics } from "./analytics";
+
+initAnalytics();
 
 const root = document.documentElement;
 

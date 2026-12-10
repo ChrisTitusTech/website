@@ -34,6 +34,10 @@ You can opt out by replying **STOP** to a text message or contacting [contact@ch
 
 We want to inform you that whenever you visit our Service, we collect information that your browser sends to us that is called Log Data. This Log Data may include information such as your computer’s Internet Protocol (&#8220;IP&#8221;) address, browser version, pages of our Service that you visit, the time and date of your visit, the time spent on those pages, and other statistics.
 
+## First-Party Website Analytics
+
+In addition to Cloudflare Web Analytics, we operate a first-party, privacy-minimized analytics collector at `collect.christitus.com` to measure pageviews, referrers, UTM campaigns, outbound store clicks, and download actions. This collector does not set tracking cookies, strips URL query strings and fragments, and does not persist raw IP addresses or full browser user-agent strings. Daily approximate visitor counts use a site-scoped, daily rotating keyed hash. Sanitized individual events are retained for 30 days before automatic deletion; aggregated daily summaries are retained for long-term reporting.
+
 ## Cookies
 
 Cookies are files with small amount of data that is commonly used an anonymous unique identifier. These are sent to your browser from the website that you visit and are stored on your computer’s hard drive.
