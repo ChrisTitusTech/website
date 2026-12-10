@@ -118,22 +118,21 @@ export function buildEventPayload(
 export function sendEvent(
   payload: AnalyticsEventPayload,
   endpoint = COLLECTOR_ENDPOINT,
+  fetchImpl: typeof fetch | undefined = typeof fetch === "function"
+    ? fetch
+    : undefined,
 ): void {
   try {
     const body = JSON.stringify(payload);
-    if (
-      typeof navigator !== "undefined" &&
-      typeof navigator.sendBeacon === "function"
-    ) {
-      const blob = new Blob([body], { type: "application/json" });
-      if (navigator.sendBeacon(endpoint, blob)) return;
-    }
-    if (typeof fetch === "function") {
-      void fetch(endpoint, {
+    // Use CORS-safelisted text/plain with credentials: "omit" and keepalive so
+    // browsers never trigger a preflight or silently drop cross-origin beacons.
+    if (typeof fetchImpl === "function") {
+      void fetchImpl(endpoint, {
         method: "POST",
         mode: "cors",
+        credentials: "omit",
         keepalive: true,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
         body,
       }).catch(() => {
         /* Never block or surface analytics transport errors. */

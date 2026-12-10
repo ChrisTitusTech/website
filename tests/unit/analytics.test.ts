@@ -80,6 +80,32 @@ describe("first-party website analytics tracker", () => {
     ).toBeNull();
   });
 
+  it("sends CORS-safelisted text/plain POST with credentials omitted and keepalive", () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return new Response(null, { status: 202 });
+    }) as typeof fetch;
+
+    const payload = buildEventPayload(
+      "pageview",
+      "https://christitus.com/linux/",
+      "https://google.com/",
+    );
+    sendEvent(payload, "https://collect.christitus.com/api/event", mockFetch);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://collect.christitus.com/api/event");
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(calls[0]?.init?.mode).toBe("cors");
+    expect(calls[0]?.init?.credentials).toBe("omit");
+    expect(calls[0]?.init?.keepalive).toBe(true);
+    expect(calls[0]?.init?.headers).toEqual({
+      "Content-Type": "text/plain;charset=UTF-8",
+    });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(payload);
+  });
+
   it("swallows transport errors so tracking never breaks navigation or rendering", () => {
     const payload = buildEventPayload(
       "pageview",
