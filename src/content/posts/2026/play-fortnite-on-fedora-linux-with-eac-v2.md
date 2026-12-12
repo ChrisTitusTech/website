@@ -2,6 +2,7 @@
 title: "Play Fortnite on Fedora Linux with EAC v2"
 date: "2026-12-03"
 url: /play-fortnite-on-fedora-linux-with-eac-v2/
+image: images/2026-thumbs/play-fortnite-on-fedora-linux-with-eac-v2.webp
 categories:
   - "Linux"
 tags: ["Fedora", "Gaming", "NVIDIA", "Secure Boot"]
