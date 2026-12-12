@@ -9,7 +9,7 @@ categories:
 tags:
   - Microsoft 365
   - AI
-draft: true
+draft: false
 ---
 
 Remember when people told you to avoid Linux because your sound might quit working? Here's what [Microsoft documented](https://learn.microsoft.com/en-us/windows/release-health/resolved-issues-windows-11-26H2) on Windows 11 26H2.
