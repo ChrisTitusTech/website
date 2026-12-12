@@ -2,6 +2,7 @@
 title: "Windows is dying"
 date: "2026-12-12"
 url: /windows-is-dying/
+image: images/2026-thumbs/windows-is-dying.webp
 categories:
   - Windows
   - Linux
