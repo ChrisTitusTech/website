@@ -48,7 +48,7 @@
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@axe-core/playwright": "4.14.1",
-    "@lhci/cli": "0.16.1",
+    "@lhci/cli": "0.17.0",
     "@playwright/test": "1.65.1",
     "@types/markdown-it": "14.2.0",
     "@types/node": "26.6.11",
