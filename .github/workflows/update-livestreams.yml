@@ -153,9 +153,7 @@ jobs:
         run: python scripts/download-chat-replays.py
 
       - name: Refresh chat replay flags
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python scripts/fetch-livestreams.py
+        run: python scripts/fetch-livestreams.py --refresh-chat-flags
 
       - name: Commit and publish final data head
         id: publish

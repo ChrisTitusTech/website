@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -96,6 +99,116 @@ class YouTubeCredentialTests(unittest.TestCase):
         self.assertEqual(kwargs["headers"], {"X-Goog-Api-Key": secret})
         self.assertNotIn(secret, get.call_args.args[0])
         response.raise_for_status.assert_called_once_with()
+
+    def test_403_logs_sanitized_reason_and_fails_immediately_for_quota(self) -> None:
+        secret = "test-secret-do-not-log"
+        response = Mock(status_code=403)
+        response.json.return_value = {
+            "error": {
+                "code": 403,
+                "message": f"Quota exceeded for key {secret}",
+                "errors": [
+                    {
+                        "domain": "youtube.quota",
+                        "reason": "quotaExceeded",
+                    }
+                ],
+            }
+        }
+
+        stderr = io.StringIO()
+        with (
+            patch.object(self.module, "API_KEY", secret),
+            patch.object(self.module.HTTP, "get", return_value=response) as get,
+            patch.object(self.module.time, "sleep") as sleep,
+            patch("sys.stderr", stderr),
+        ):
+            with self.assertRaises(SystemExit) as exit_info:
+                self.module.fetch_playlist_items()
+
+        self.assertEqual(exit_info.exception.code, 1)
+        self.assertEqual(get.call_count, 1)
+        sleep.assert_not_called()
+        output = stderr.getvalue()
+        self.assertIn("reason=quotaExceeded", output)
+        self.assertIn("domain=youtube.quota", output)
+        self.assertNotIn(secret, output)
+        self.assertIn("***", output)
+
+    def test_transient_403_rate_limit_retries_and_succeeds(self) -> None:
+        rate_limited = Mock(status_code=403)
+        rate_limited.json.return_value = {
+            "error": {
+                "code": 403,
+                "message": "Rate Limit Exceeded",
+                "errors": [
+                    {
+                        "domain": "usageLimits",
+                        "reason": "rateLimitExceeded",
+                    }
+                ],
+            }
+        }
+        ok = Mock(status_code=200)
+        ok.json.return_value = {"items": []}
+
+        with (
+            patch.object(self.module, "API_KEY", "test-key"),
+            patch.object(
+                self.module.HTTP, "get", side_effect=[rate_limited, ok]
+            ) as get,
+            patch.object(self.module.time, "sleep") as sleep,
+        ):
+            self.assertEqual(self.module.fetch_playlist_items(), [])
+
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(self.module.TRANSIENT_403_BACKOFF_BASE)
+        ok.raise_for_status.assert_called_once_with()
+
+    def test_refresh_chat_flags_updates_locally_without_youtube_api(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_file = root / "livestreams.json"
+            chats_dir = root / "chats"
+            chats_dir.mkdir()
+            (chats_dir / "abc123.json").write_text("{}\n", encoding="utf-8")
+            output_file.write_text(
+                json.dumps(
+                    {
+                        "updated": "2026-12-15T18:12:00Z",
+                        "items": [
+                            {
+                                "videoId": "abc123",
+                                "title": "Stream 1",
+                                "twitchVodId": "999",
+                                "hasChatReplay": False,
+                            },
+                            {
+                                "videoId": "def456",
+                                "title": "Stream 2",
+                                "twitchVodId": None,
+                                "hasChatReplay": True,
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with (
+                patch.object(self.module, "API_KEY", ""),
+                patch.object(self.module, "OUTPUT_FILE", output_file),
+                patch.object(self.module, "CHATS_DIR", chats_dir),
+                patch.object(self.module.HTTP, "get") as get,
+            ):
+                self.module.main(["--refresh-chat-flags"])
+
+            get.assert_not_called()
+            updated = json.loads(output_file.read_text(encoding="utf-8"))
+            self.assertEqual(updated["updated"], "2026-12-15T18:12:00Z")
+            self.assertEqual(updated["items"][0]["twitchVodId"], "999")
+            self.assertTrue(updated["items"][0]["hasChatReplay"])
+            self.assertFalse(updated["items"][1]["hasChatReplay"])
 
 
 if __name__ == "__main__":

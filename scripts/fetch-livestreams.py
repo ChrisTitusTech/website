@@ -7,9 +7,11 @@ Required env vars:
   PLAYLIST_ID      - YouTube playlist ID (optional override)
 """
 
+import argparse
 import json
 import os
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +23,85 @@ OUTPUT_FILE = Path(__file__).parent.parent / "data" / "livestreams.json"
 CHATS_DIR   = Path(__file__).parent.parent / "public" / "chats"
 BASE_URL = "https://www.googleapis.com/youtube/v3/playlistItems"
 HTTP = create_retry_session()
+TRANSIENT_403_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+TRANSIENT_403_RETRIES = 3
+TRANSIENT_403_BACKOFF_BASE = 2.0
+
+
+def _sanitize_error_text(value: str, api_key: str) -> str:
+    cleaned = " ".join(str(value).split())
+    if api_key:
+        cleaned = cleaned.replace(api_key, "***")
+    return cleaned[:200]
+
+
+def _extract_youtube_error(resp, api_key: str) -> tuple[list[str], str]:
+    try:
+        payload = resp.json()
+    except ValueError:
+        return [], ""
+
+    if not isinstance(payload, dict):
+        return [], ""
+    error = payload.get("error")
+    if not isinstance(error, dict):
+        return [], ""
+
+    reasons: list[str] = []
+    domains: list[str] = []
+    for entry in error.get("errors", []):
+        if not isinstance(entry, dict):
+            continue
+        reason = entry.get("reason")
+        if isinstance(reason, str) and reason and reason not in reasons:
+            reasons.append(reason)
+        domain = entry.get("domain")
+        if isinstance(domain, str) and domain and domain not in domains:
+            domains.append(domain)
+
+    parts: list[str] = []
+    if reasons:
+        parts.append(f"reason={','.join(reasons)}")
+    if domains:
+        parts.append(f"domain={','.join(domains)}")
+    message = error.get("message")
+    if isinstance(message, str) and message.strip():
+        parts.append(f"message={_sanitize_error_text(message, api_key)}")
+    return reasons, "; ".join(parts)
+
+
+def _get_playlist_page(params: dict) -> dict:
+    for attempt in range(TRANSIENT_403_RETRIES + 1):
+        resp = HTTP.get(
+            BASE_URL,
+            params=params,
+            headers={"X-Goog-Api-Key": API_KEY},
+            timeout=30,
+        )
+        if resp.status_code == 403:
+            reasons, details = _extract_youtube_error(resp, API_KEY)
+            if (
+                any(reason in TRANSIENT_403_REASONS for reason in reasons)
+                and attempt < TRANSIENT_403_RETRIES
+            ):
+                delay = TRANSIENT_403_BACKOFF_BASE * (2 ** attempt)
+                print(
+                    f"Transient YouTube API 403 ({details}); retrying in {delay:.1f}s "
+                    f"(attempt {attempt + 1}/{TRANSIENT_403_RETRIES}).",
+                    file=sys.stderr,
+                )
+                time.sleep(delay)
+                continue
+            print(
+                "Error 403: Check the YouTube API credential, API access, and quota.",
+                file=sys.stderr,
+            )
+            if details:
+                print(f"YouTube API 403 details: {details}", file=sys.stderr)
+            sys.exit(1)
+        resp.raise_for_status()
+        return resp.json()
+    sys.exit(1)
 
 
 def fetch_playlist_items() -> list:
@@ -36,20 +117,7 @@ def fetch_playlist_items() -> list:
         if next_page_token:
             params["pageToken"] = next_page_token
 
-        resp = HTTP.get(
-            BASE_URL,
-            params=params,
-            headers={"X-Goog-Api-Key": API_KEY},
-            timeout=30,
-        )
-        if resp.status_code == 403:
-            print(
-                "Error 403: Check the YouTube API credential, API access, and quota.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        resp.raise_for_status()
-        data = resp.json()
+        data = _get_playlist_page(params)
 
         for item in data.get("items", []):
             snippet = item.get("snippet", {})
@@ -107,7 +175,41 @@ def _emit_github_output(key: str, value: str) -> None:
             fh.write(f"{key}={value}\n")
 
 
-def main() -> None:
+def refresh_chat_replay_flags() -> None:
+    if not OUTPUT_FILE.exists():
+        print(f"Error: {OUTPUT_FILE} not found.", file=sys.stderr)
+        sys.exit(1)
+
+    data = json.loads(OUTPUT_FILE.read_text())
+    items = data.get("items", [])
+    CHATS_DIR.mkdir(parents=True, exist_ok=True)
+
+    changed = 0
+    for item in items:
+        vid = item.get("videoId", "")
+        has_chat = bool(vid and (CHATS_DIR / f"{vid}.json").exists())
+        if item.get("hasChatReplay") != has_chat:
+            item["hasChatReplay"] = has_chat
+            changed += 1
+
+    OUTPUT_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    print(f"Refreshed chat replay flags for {len(items)} videos ({changed} changed).")
+    _emit_github_output("data_changed", "true" if changed else "false")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Fetch YouTube livestream playlist metadata.")
+    parser.add_argument(
+        "--refresh-chat-flags",
+        action="store_true",
+        help="Update hasChatReplay flags in data/livestreams.json from public/chats/ without calling the YouTube API.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.refresh_chat_flags:
+        refresh_chat_replay_flags()
+        return
+
     if not API_KEY:
         print("Error: YOUTUBE_API_KEY environment variable is not set.", file=sys.stderr)
         sys.exit(1)

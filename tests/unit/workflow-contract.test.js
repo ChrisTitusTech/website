@@ -97,6 +97,11 @@ describe("workflow contracts", () => {
     const chatSource = JSON.stringify(data.jobs["update-chat"]);
     expect(chatSource).not.toContain("resume");
     expect(chatSource).not.toContain("livestream-data-final");
+    const refreshStep = data.jobs["update-chat"].steps.find(
+      (step) => step.name === "Refresh chat replay flags",
+    );
+    expect(refreshStep.run).toContain("--refresh-chat-flags");
+    expect(refreshStep.env?.YOUTUBE_API_KEY).toBeUndefined();
     expect(data.jobs["validate-data"].steps.map((step) => step.run)).toContain(
       "npm run build",
     );
