@@ -87,6 +87,7 @@ function derivedRoutes(posts) {
   const routes = new Set([
     "/index.xml",
     "/index.json",
+    "/linkedin.xml",
     "/sitemap.xml",
     "/404.html",
     "/search/",

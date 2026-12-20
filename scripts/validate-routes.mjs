@@ -66,6 +66,7 @@ for (const file of [
   "_redirects",
   "index.json",
   "index.xml",
+  "linkedin.xml",
   "sitemap.xml",
   "404.html",
 ])
@@ -179,6 +180,7 @@ for (const expected of [
   "X-Content-Type-Options: nosniff",
   "/_astro/*",
   "/index.xml",
+  "/linkedin.xml",
   "/sitemap.xml",
 ]) {
   if (!headers.includes(expected))
@@ -296,6 +298,7 @@ const requiredOutputs = new Set([
   "index.html",
   "index.json",
   "index.xml",
+  "linkedin.xml",
   "sitemap.xml",
 ]);
 const addRoute = (route) => requiredOutputs.add(publicOutputPath(route));
@@ -484,6 +487,69 @@ if (validatedFeedBodies < expectedPosts.length)
   throw new Error(
     "RSS full-body validation did not cover every published post",
   );
+
+const linkedinFeed = await readFile(
+  path.join(root, "dist/linkedin.xml"),
+  "utf8",
+);
+const linkedinCutoffInstant = new Date(buildState.buildInstant);
+const linkedinCutoffParts = Object.fromEntries(
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: site.timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+    .formatToParts(linkedinCutoffInstant)
+    .map((part) => [part.type, part.value]),
+);
+const linkedinTargetYear = Number(linkedinCutoffParts.year) - 1;
+const linkedinMonth = Number(linkedinCutoffParts.month);
+const linkedinDay =
+  linkedinMonth === 2 &&
+  Number(linkedinCutoffParts.day) === 29 &&
+  !(
+    (linkedinTargetYear % 4 === 0 && linkedinTargetYear % 100 !== 0) ||
+    linkedinTargetYear % 400 === 0
+  )
+    ? 28
+    : Number(linkedinCutoffParts.day);
+const linkedinCutoffMs = Date.UTC(
+  linkedinTargetYear,
+  linkedinMonth - 1,
+  linkedinDay,
+);
+const linkedinItems = [
+  ...linkedinFeed.matchAll(/<item>([\s\S]*?)<\/item>/g),
+].map((match) => ({
+  link: decodeXml(match[1].match(/<link>(.*?)<\/link>/)?.[1] ?? ""),
+  pubDate: match[1].match(/<pubDate>(.*?)<\/pubDate>/)?.[1] ?? "",
+  description: decodeXml(
+    match[1].match(/<description>([\s\S]*?)<\/description>/)?.[1] ?? "",
+  ),
+  hasContentEncoded: /<content:encoded>/.test(match[1]),
+}));
+if (linkedinItems.length === 0)
+  throw new Error("linkedin.xml must contain recent published posts");
+for (const item of linkedinItems) {
+  const published = new Date(item.pubDate);
+  if (Number.isNaN(published.getTime()))
+    throw new Error(`linkedin.xml has invalid pubDate for ${item.link}`);
+  if (published.getTime() < linkedinCutoffMs)
+    throw new Error(
+      `linkedin.xml includes article older than 1 year: ${item.link} (${item.pubDate})`,
+    );
+  if (item.hasContentEncoded)
+    throw new Error(`linkedin.xml must omit content:encoded for ${item.link}`);
+  if (/<[a-z][^>]*>/i.test(item.description))
+    throw new Error(
+      `linkedin.xml description contains raw HTML for ${item.link}`,
+    );
+  if (/&#\d+;|&#x[0-9a-f]+;/i.test(item.description))
+    throw new Error(
+      `linkedin.xml description contains raw HTML entities for ${item.link}`,
+    );
+}
 if (!sitemapUrls.has(absoluteUrl("/newsletter/")))
   throw new Error("newsletter is missing from sitemap");
 for (const post of expectedPosts) {

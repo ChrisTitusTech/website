@@ -40,5 +40,8 @@
 /index.xml
   Cache-Control: public, max-age=3600
 
+/linkedin.xml
+  Cache-Control: public, max-age=3600
+
 /sitemap.xml
   Cache-Control: public, max-age=86400
