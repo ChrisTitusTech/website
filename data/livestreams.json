@@ -1,6 +1,16 @@
 {
-  "updated": "2026-12-16T06:12:36Z",
+  "updated": "2027-01-01T06:13:51Z",
   "items": [
+    {
+      "videoId": "saCYvTVb2nY",
+      "title": "🔴 2027 Linux Tier List and t3os first look",
+      "description": "0:00 Starting Soon\n4:50 Intro & AI PR Workflow\n16:35 AI Models, Antigravity & Daily Driver Setup\n31:19 Prepping the Linux Tier List\n53:17 2027 Linux Distro Tier List\n1:32:38 Post-Tier List Chat\n1:35:25 t3os Breakdown\n1:43:49 Building & Installing t3os in a VM\n2:07:20 Project Updates (Titus Books & DWM Titus)\n2:17:33 Connecting t3os to T3 Code & Local LLM (Qwen)\n2:41:24 Pairing t3os with Antigravity\n2:51:20 Testing Qwen on t3os & Outro",
+      "publishedAt": "2026-12-31T19:19:58Z",
+      "date": "December 31, 2026",
+      "thumbnail": "https://i.ytimg.com/vi/saCYvTVb2nY/mqdefault.jpg",
+      "twitchVodId": null,
+      "hasChatReplay": false
+    },
     {
       "videoId": "m_8abqO5xwg",
       "title": "🔴 Win1Shot, Google Neon, and Windows is dying",
